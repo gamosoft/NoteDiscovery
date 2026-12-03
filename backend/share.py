@@ -463,6 +463,30 @@ def update_token_prefix(data_dir: str, old_prefix: str, new_prefix: str) -> int:
         return changed
 
 
+def delete_tokens_under_prefix(data_dir: str, prefix: str) -> int:
+    """
+    Delete the share tokens of every note in a folder (or a nested folder)
+    when the folder is deleted. Returns how many tokens were removed. An empty
+    prefix matches nothing.
+    """
+    prefix = _normalize_storage_path(prefix)
+    if not prefix:
+        return 0
+
+    with _lock:
+        tokens = load_tokens(data_dir)
+        kept = {
+            token: info
+            for token, info in tokens.items()
+            if not isinstance(info.get("path"), str)
+            or _retarget_note_path(_normalize_storage_path(info["path"]), prefix, prefix) is None
+        }
+        removed = len(tokens) - len(kept)
+        if removed and not save_tokens(data_dir, kept):
+            return 0
+        return removed
+
+
 def delete_token_for_note(data_dir: str, note_path: str) -> bool:
     """
     Delete the share token when a note is deleted.
