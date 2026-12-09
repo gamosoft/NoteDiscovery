@@ -82,6 +82,7 @@ from .share import (
     revoke_share_token,
     get_note_by_token,
     delete_token_for_note,
+    delete_tokens_under_prefix,
     update_token_path,
     update_token_prefix,
     get_all_shared_paths,
@@ -1362,6 +1363,10 @@ async def delete_folder_endpoint(request: Request, folder_path: str, require_emp
         
         if not success:
             raise HTTPException(status_code=500, detail="Failed to delete folder")
+
+        # Like deleting a note: its public link must not outlive it, or a new
+        # note saved later at the same path would be served through it.
+        delete_tokens_under_prefix(notes_dir, folder_path)
         
         return {
             "success": True,
