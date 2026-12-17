@@ -363,5 +363,18 @@
   "demo": {
     "title": "DEMO MODE",
     "warning": "Contents reset daily. Changes may be overwritten by other users."
+  },
+  "kanban": {
+    "open": "Open as board",
+    "back": "Board",
+    "close": "Close board",
+    "use_as_folder": "Use as folder",
+    "use_as_folder_confirm": "Show this folder as a normal folder? Notes stay where they are. The column order is forgotten.",
+    "add_column": "Add column",
+    "add_card": "Add note",
+    "rename_column": "Rename column",
+    "delete_column": "Delete column",
+    "empty_column": "No notes",
+    "drag_column": "Drag to reorder"
   }
 }

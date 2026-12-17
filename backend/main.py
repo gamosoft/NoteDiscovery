@@ -73,6 +73,7 @@ from .utils import (
 )
 from . import note_index
 from .broken_links import notes_with_broken_links
+from .kanban import delete_order, read_order, write_order
 from .plugins import PluginManager
 from .themes import get_available_themes, get_theme_css
 from .share import (
@@ -1151,7 +1152,7 @@ async def move_media_endpoint(request: Request, data: dict):
 
 def _vault_file_paths() -> List[str]:
     """Path of every note and media file, read fresh from disk."""
-    notes, _ = scan_notes_fast_walk(config['storage']['notes_dir'], use_cache=False, include_media=True)
+    notes, _, _ = scan_notes_fast_walk(config['storage']['notes_dir'], use_cache=False, include_media=True)
     return [note['path'] for note in notes]
 
 
@@ -1345,6 +1346,59 @@ async def rename_folder_endpoint(request: Request, data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=safe_error_message(e, "Failed to rename folder"))
+
+
+@api_router.get("/kanban", tags=["Folders"])
+async def get_kanban(folder: str = ""):
+    """Column order for a folder opened as a board. columns is null when unset."""
+    if not folder:
+        raise HTTPException(status_code=400, detail="Folder path required")
+    try:
+        columns = read_order(config['storage']['notes_dir'], folder)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return {"folder": folder, "columns": columns}
+
+
+@api_router.put("/kanban", tags=["Folders"])
+@limiter.limit("30/minute")
+async def put_kanban(request: Request, data: dict):
+    """Save the left-to-right order of a board's columns."""
+    try:
+        folder = data.get('folder', '')
+        columns = data.get('columns')
+        if not folder:
+            raise HTTPException(status_code=400, detail="Folder path required")
+        if not isinstance(columns, list):
+            raise HTTPException(status_code=400, detail="columns must be a list")
+
+        success, error_msg = write_order(config['storage']['notes_dir'], folder, columns)
+        if not success:
+            status = 404 if error_msg == "Folder not found" else 400
+            raise HTTPException(status_code=status, detail=error_msg or "Failed to save column order")
+        return {"success": True, "folder": folder, "columns": columns}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=safe_error_message(e, "Failed to save column order"))
+
+
+@api_router.delete("/kanban", tags=["Folders"])
+@limiter.limit("30/minute")
+async def delete_kanban(request: Request, folder: str = ""):
+    """Forget a folder's column order. The folder and its notes stay."""
+    if not folder:
+        raise HTTPException(status_code=400, detail="Folder path required")
+    try:
+        success, error_msg = delete_order(config['storage']['notes_dir'], folder)
+        if not success:
+            status = 404 if error_msg == "Folder not found" else 400
+            raise HTTPException(status_code=status, detail=error_msg or "Failed to remove column order")
+        return {"success": True, "folder": folder}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=safe_error_message(e, "Failed to remove column order"))
 
 
 @api_router.delete("/folders/{folder_path:path}", tags=["Folders"])
@@ -1641,12 +1695,13 @@ async def list_notes(
         GET /api/notes?folder=projects&recursive=false -> Notes directly in projects
     """
     try:
-        notes, folders = scan_notes_fast_walk(config['storage']['notes_dir'], include_media=True)
+        notes, folders, boards = scan_notes_fast_walk(config['storage']['notes_dir'], include_media=True)
 
         folder = folder.strip('/') if folder else None
         if folder:
             notes = [note for note in notes if is_in_folder(note['path'], folder, recursive)]
             folders = [f for f in folders if f == folder or is_in_folder(f, folder, recursive)]
+            boards = [b for b in boards if b == folder or is_in_folder(b, folder, recursive)]
         
         # Apply pagination with consistent sorting by path for stable results
         result = paginate(
@@ -1658,7 +1713,8 @@ async def list_notes(
         
         response = {
             "notes": result.items,
-            "folders": folders
+            "folders": folders,
+            "boards": boards,
         }
         
         # Include pagination metadata only when limit is specified
