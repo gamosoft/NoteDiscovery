@@ -2829,12 +2829,7 @@ function noteApp() {
         
         // Folder handlers - read from dataset
         handleFolderClick(el) {
-            const folderPath = el.dataset.path;
-            if (this.isKanbanBoard(folderPath)) {
-                this.openKanban(folderPath);
-                return;
-            }
-            this.toggleFolder(folderPath);
+            this.goToHomepageFolder(el.dataset.path);
         },
         handleFolderDragOver(el, event) {
             event.preventDefault();
@@ -2900,9 +2895,6 @@ function noteApp() {
             const isExpanded = this.expandedFolders.has(folder.path);
             const esc = (s) => this.escapeHtmlAttr(s); // Shorthand for HTML escaping
             const isBoard = this.isKanbanBoard(folder.path);
-            const chevronClick = isBoard
-                ? `data-path="${esc(folder.path)}" onclick="event.stopPropagation(); window.$root.toggleFolder(this.dataset.path)"`
-                : '';
             const boardButton = isBoard ? `
                             <button
                                 data-path="${esc(folder.path)}"
@@ -2936,9 +2928,10 @@ function noteApp() {
                     >
                         <div class="flex items-center gap-1">
                             <button 
+                                data-path="${esc(folder.path)}"
+                                onclick="event.stopPropagation(); window.$root.toggleFolder(this.dataset.path)"
                                 class="flex-shrink-0 w-4 h-4 flex items-center justify-center"
-                                ${chevronClick}
-                                style="color: var(--text-tertiary); cursor: pointer; transition: transform 0.2s; pointer-events: ${isBoard ? 'auto' : 'none'}; margin-left: -5px; ${isExpanded ? 'transform: rotate(90deg);' : ''}"
+                                style="color: var(--text-tertiary); cursor: pointer; transition: transform 0.2s; margin-left: -5px; ${isExpanded ? 'transform: rotate(90deg);' : ''}"
                             >
                                 <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
                                     <path d="M6 4l4 4-4 4V4z"/>
