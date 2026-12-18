@@ -363,5 +363,19 @@
   "demo": {
     "title": "演示模式",
     "warning": "内容每日重置。您的更改可能被其他用户覆盖。"
+  },
+  "kanban": {
+    "open": "以看板打开",
+    "back": "看板",
+    "close": "关闭看板",
+    "use_as_folder": "作为文件夹",
+    "use_as_folder_confirm": "将此文件夹显示为普通文件夹？笔记仍留在原处。列的顺序会被忘记。",
+    "add_column": "添加列",
+    "add_card": "添加笔记",
+    "rename_column": "重命名列",
+    "delete_column": "删除列",
+    "confirm_delete_column": "删除列「{{name}}」？\n\n其中的笔记会随列一起删除，包括其子文件夹中的内容。\n\n此操作无法撤销。",
+    "empty_column": "没有笔记",
+    "drag_column": "拖动以排序"
   }
 }

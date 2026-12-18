@@ -363,5 +363,19 @@
   "demo": {
     "title": "DEMÓ MÓD",
     "warning": "A tartalom naponta visszaáll. A módosításokat más felhasználók felülírhatják."
+  },
+  "kanban": {
+    "open": "Megnyitás táblaként",
+    "back": "Tábla",
+    "close": "Tábla bezárása",
+    "use_as_folder": "Használat mappaként",
+    "use_as_folder_confirm": "Ez a mappa jelenjen meg normál mappaként? A jegyzetek a helyükön maradnak. Az oszlopok sorrendje elveszik.",
+    "add_column": "Oszlop hozzáadása",
+    "add_card": "Jegyzet hozzáadása",
+    "rename_column": "Oszlop átnevezése",
+    "delete_column": "Oszlop törlése",
+    "confirm_delete_column": "Törlöd a(z) \"{{name}}\" oszlopot?\n\nA benne lévő jegyzetek az oszloppal együtt törlődnek, az almappák tartalmával együtt.\n\nEz a művelet nem vonható vissza.",
+    "empty_column": "Nincs jegyzet",
+    "drag_column": "Húzd az átrendezéshez"
   }
 }

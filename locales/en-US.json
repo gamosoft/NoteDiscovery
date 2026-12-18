@@ -374,6 +374,7 @@
     "add_card": "Add note",
     "rename_column": "Rename column",
     "delete_column": "Delete column",
+    "confirm_delete_column": "Delete the column \"{{name}}\"?\n\nThe notes inside it are deleted with the column, including anything in its subfolders.\n\nThis cannot be undone.",
     "empty_column": "No notes",
     "drag_column": "Drag to reorder"
   }

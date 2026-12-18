@@ -363,5 +363,19 @@
   "demo": {
     "title": "MODALITÀ DEMO",
     "warning": "I contenuti vengono ripristinati ogni giorno. Le modifiche potrebbero essere sovrascritte da altri utenti."
+  },
+  "kanban": {
+    "open": "Apri come bacheca",
+    "back": "Bacheca",
+    "close": "Chiudi bacheca",
+    "use_as_folder": "Usa come cartella",
+    "use_as_folder_confirm": "Mostrare questa cartella come una cartella normale? Le note restano al loro posto. L'ordine delle colonne viene dimenticato.",
+    "add_column": "Aggiungi colonna",
+    "add_card": "Aggiungi nota",
+    "rename_column": "Rinomina colonna",
+    "delete_column": "Elimina colonna",
+    "confirm_delete_column": "Eliminare la colonna \"{{name}}\"?\n\nLe note al suo interno vengono eliminate con la colonna, compreso ciò che si trova nelle sue sottocartelle.\n\nL'operazione non può essere annullata.",
+    "empty_column": "Nessuna nota",
+    "drag_column": "Trascina per riordinare"
   }
 }

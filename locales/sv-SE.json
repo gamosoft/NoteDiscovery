@@ -363,5 +363,19 @@
   "demo": {
     "title": "DEMOLÄGE",
     "warning": "Innehållet återställs varje dag. Andra användare kan skriva över dina ändringar."
+  },
+  "kanban": {
+    "open": "Öppna som tavla",
+    "back": "Tavla",
+    "close": "Stäng tavla",
+    "use_as_folder": "Använd som mapp",
+    "use_as_folder_confirm": "Visa den här mappen som en vanlig mapp? Anteckningarna stannar kvar. Kolumnordningen glöms.",
+    "add_column": "Lägg till kolumn",
+    "add_card": "Lägg till anteckning",
+    "rename_column": "Byt namn på kolumn",
+    "delete_column": "Ta bort kolumn",
+    "confirm_delete_column": "Ta bort kolumnen ”{{name}}”?\n\nAnteckningarna i den tas bort tillsammans med kolumnen, även sådant som ligger i dess undermappar.\n\nDet går inte att ångra.",
+    "empty_column": "Inga anteckningar",
+    "drag_column": "Dra för att ändra ordning"
   }
 }

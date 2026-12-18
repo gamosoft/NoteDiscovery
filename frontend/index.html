@@ -2255,7 +2255,7 @@
                                 >✏️</button>
                                 <button
                                     x-show="!col.pinned"
-                                    @click="deleteFolder(col.path, col.name)"
+                                    @click="deleteKanbanColumn(col.path, col.name)"
                                     class="px-1 py-0.5 text-xs rounded"
                                     style="color: var(--error);"
                                     :title="t('kanban.delete_column', {}, 'Delete column')"

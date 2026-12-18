@@ -5820,9 +5820,19 @@ function noteApp() {
         },
         
         // Delete folder (cascade: every nested folder + note)
-        async deleteFolder(folderPath, folderName) {
+        deleteKanbanColumn(folderPath, folderName) {
+            return this.deleteFolder(folderPath, folderName, {
+                message: this.t(
+                    'kanban.confirm_delete_column',
+                    { name: folderName },
+                    'Delete the column "{{name}}"?\n\nThe notes inside it are deleted with the column, including anything in its subfolders.\n\nThis cannot be undone.'
+                ),
+            });
+        },
+
+        async deleteFolder(folderPath, folderName, options = {}) {
             const ok = await this.confirmModalAsk({
-                message: this.t('folders.confirm_delete', { name: folderName }),
+                message: options.message || this.t('folders.confirm_delete', { name: folderName }),
             });
             if (!ok) return;
 

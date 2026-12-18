@@ -363,5 +363,19 @@
   "demo": {
     "title": "MODE DÉMO",
     "warning": "Le contenu est réinitialisé quotidiennement. Les modifications peuvent être écrasées par d'autres utilisateurs."
+  },
+  "kanban": {
+    "open": "Ouvrir en tableau",
+    "back": "Tableau",
+    "close": "Fermer le tableau",
+    "use_as_folder": "Utiliser comme dossier",
+    "use_as_folder_confirm": "Afficher ce dossier comme un dossier ordinaire ? Les notes restent à leur place. L'ordre des colonnes est oublié.",
+    "add_column": "Ajouter une colonne",
+    "add_card": "Ajouter une note",
+    "rename_column": "Renommer la colonne",
+    "delete_column": "Supprimer la colonne",
+    "confirm_delete_column": "Supprimer la colonne \"{{name}}\" ?\n\nLes notes qu'elle contient sont supprimées avec la colonne, y compris le contenu de ses sous-dossiers.\n\nCette action est irréversible.",
+    "empty_column": "Aucune note",
+    "drag_column": "Glisser pour réordonner"
   }
 }

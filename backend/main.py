@@ -1942,7 +1942,8 @@ def download_folder_archive(request: Request, folder: str = ""):
     parsed, which means media a note links to from a *different* folder is not
     pulled in — exporting a folder gives you that folder.
 
-    Symlinks, dot-files and dot-directories are skipped. Disabled in demo mode.
+    Symlinks, dot-files and dot-directories are skipped, except ``.kanban.json``,
+    the column order of a folder opened as a board. Disabled in demo mode.
 
     Query Parameters:
         folder: Folder to archive, relative to the vault root. Omit it (or pass an

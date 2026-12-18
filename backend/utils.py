@@ -280,6 +280,8 @@ def collect_folder_files(notes_dir: str, folder: Path) -> Tuple[List[Tuple[Path,
 
     Skipped: symlinks, and dot-files and dot-directories, which is where editor
     and tooling state lives (``.git``, ``.obsidian``) rather than anyone's notes.
+    ``.kanban.json`` is the exception: it is the column order for a folder opened
+    as a board, and a backup that omitted it would forget that order.
     """
     collected: List[Tuple[Path, str]] = []
     total_bytes = 0
@@ -293,7 +295,7 @@ def collect_folder_files(notes_dir: str, folder: Path) -> Tuple[List[Tuple[Path,
         )
 
         for filename in sorted(filenames):
-            if filename.startswith('.'):
+            if filename.startswith('.') and filename != '.kanban.json':
                 continue
             file_path = root_path / filename
             if file_path.is_symlink() or not file_path.is_file():
