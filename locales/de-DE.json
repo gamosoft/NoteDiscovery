@@ -369,13 +369,8 @@
     "back": "Board",
     "close": "Board schließen",
     "use_as_folder": "Als Ordner verwenden",
-    "use_as_folder_confirm": "Diesen Ordner als normalen Ordner anzeigen? Die Notizen bleiben, wo sie sind. Die Spaltenreihenfolge wird vergessen.",
-    "add_column": "Spalte hinzufügen",
-    "add_card": "Notiz hinzufügen",
-    "rename_column": "Spalte umbenennen",
-    "delete_column": "Spalte löschen",
-    "confirm_delete_column": "Spalte \"{{name}}\" löschen?\n\nDie Notizen darin werden mit der Spalte gelöscht, ebenso alles in ihren Unterordnern.\n\nDas kann nicht rückgängig gemacht werden.",
-    "empty_column": "Keine Notizen",
-    "drag_column": "Ziehen zum Sortieren"
+    "use_as_folder_confirm": "Diesen Ordner als normalen Ordner anzeigen? Die Notizen bleiben, wo sie sind. Die Ordnerreihenfolge wird vergessen.",
+    "empty": "Keine Notizen",
+    "drag": "Ordner zum Sortieren ziehen"
   }
 }

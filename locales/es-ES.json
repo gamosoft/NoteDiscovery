@@ -369,13 +369,8 @@
     "back": "Tablero",
     "close": "Cerrar tablero",
     "use_as_folder": "Usar como carpeta",
-    "use_as_folder_confirm": "¿Mostrar esta carpeta como una carpeta normal? Las notas se quedan donde están. Se olvida el orden de las columnas.",
-    "add_column": "Añadir columna",
-    "add_card": "Añadir nota",
-    "rename_column": "Renombrar columna",
-    "delete_column": "Eliminar columna",
-    "confirm_delete_column": "¿Eliminar la columna \"{{name}}\"?\n\nLas notas que contiene se eliminan con la columna, incluido lo que haya en sus subcarpetas.\n\nEsta acción no se puede deshacer.",
-    "empty_column": "Sin notas",
-    "drag_column": "Arrastra para reordenar"
+    "use_as_folder_confirm": "¿Mostrar esta carpeta como una carpeta normal? Las notas se quedan donde están. Se olvida el orden de las carpetas.",
+    "empty": "Sin notas",
+    "drag": "Arrastra para reordenar las carpetas"
   }
 }

@@ -369,13 +369,8 @@
     "back": "Tablica",
     "close": "Zamknij tablicę",
     "use_as_folder": "Użyj jako folderu",
-    "use_as_folder_confirm": "Pokazać ten folder jako zwykły folder? Notatki zostają na miejscu. Kolejność kolumn zostanie zapomniana.",
-    "add_column": "Dodaj kolumnę",
-    "add_card": "Dodaj notatkę",
-    "rename_column": "Zmień nazwę kolumny",
-    "delete_column": "Usuń kolumnę",
-    "confirm_delete_column": "Usunąć kolumnę „{{name}}”?\n\nNotatki w niej zostaną usunięte razem z kolumną, łącznie z zawartością podfolderów.\n\nTej operacji nie można cofnąć.",
-    "empty_column": "Brak notatek",
-    "drag_column": "Przeciągnij, aby zmienić kolejność"
+    "use_as_folder_confirm": "Pokazać ten folder jako zwykły folder? Notatki zostają na miejscu. Kolejność folderów zostanie zapomniana.",
+    "empty": "Brak notatek",
+    "drag": "Przeciągnij, aby zmienić kolejność folderów"
   }
 }

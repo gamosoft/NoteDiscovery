@@ -369,13 +369,8 @@
     "back": "Board",
     "close": "Close board",
     "use_as_folder": "Use as folder",
-    "use_as_folder_confirm": "Show this folder as a normal folder? Notes stay where they are. The column order is forgotten.",
-    "add_column": "Add column",
-    "add_card": "Add note",
-    "rename_column": "Rename column",
-    "delete_column": "Delete column",
-    "confirm_delete_column": "Delete the column \"{{name}}\"?\n\nThe notes inside it are deleted with the column, including anything in its subfolders.\n\nThis cannot be undone.",
-    "empty_column": "No notes",
-    "drag_column": "Drag to reorder"
+    "use_as_folder_confirm": "Show this folder as a normal folder? Notes stay where they are. The folder order is forgotten.",
+    "empty": "No notes",
+    "drag": "Drag to reorder folders"
   }
 }

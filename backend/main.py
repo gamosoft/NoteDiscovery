@@ -1943,7 +1943,7 @@ def download_folder_archive(request: Request, folder: str = ""):
     pulled in — exporting a folder gives you that folder.
 
     Symlinks, dot-files and dot-directories are skipped, except ``.kanban.json``,
-    the column order of a folder opened as a board. Disabled in demo mode.
+    the saved order of the folders on a board. Disabled in demo mode.
 
     Query Parameters:
         folder: Folder to archive, relative to the vault root. Omit it (or pass an

@@ -2222,7 +2222,7 @@
                         @click="createFolder(kanbanFolder)"
                         class="ml-auto px-3 py-2 text-sm font-medium rounded-lg text-white"
                         style="background-color: var(--accent-primary);"
-                        x-text="t('kanban.add_column', {}, 'Add column')"
+                        x-text="t('sidebar.new_folder')"
                     ></button>
                 </div>
                 <div class="kanban-scroll custom-scrollbar">
@@ -2240,7 +2240,7 @@
                                     style="color: var(--text-primary);"
                                     :style="col.pinned ? '' : 'cursor: grab;'"
                                     :draggable="!col.pinned"
-                                    :title="col.pinned ? col.name : t('kanban.drag_column', {}, 'Drag to reorder')"
+                                    :title="col.pinned ? col.name : t('kanban.drag', {}, 'Drag to reorder folders')"
                                     x-text="col.name"
                                     @dragstart="if (!col.pinned) kanbanHeaderDragStart(col.name, $event)"
                                     @dragend="kanbanDragEnd()"
@@ -2251,14 +2251,14 @@
                                     @click="renameFolder(col.path, col.name)"
                                     class="px-1.5 py-0.5 text-xs rounded"
                                     style="color: var(--text-secondary);"
-                                    :title="t('kanban.rename_column', {}, 'Rename column')"
+                                    :title="t('sidebar.rename_folder')"
                                 >✏️</button>
                                 <button
                                     x-show="!col.pinned"
-                                    @click="deleteKanbanColumn(col.path, col.name)"
+                                    @click="deleteFolder(col.path, col.name)"
                                     class="px-1 py-0.5 text-xs rounded"
                                     style="color: var(--error);"
-                                    :title="t('kanban.delete_column', {}, 'Delete column')"
+                                    :title="t('sidebar.delete_folder')"
                                 >
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
@@ -2288,14 +2288,14 @@
                                     x-show="kanbanNotes(col.path).length === 0"
                                     class="text-xs text-center py-2"
                                     style="color: var(--text-tertiary);"
-                                    x-text="t('kanban.empty_column', {}, 'No notes')"
+                                    x-text="t('kanban.empty', {}, 'No notes')"
                                 ></p>
                             </div>
                             <button
                                 @click="createNote(col.path)"
                                 class="m-2 px-2 py-1 text-xs rounded"
                                 style="color: var(--accent-primary); background: transparent; border: 1px dashed var(--border-primary);"
-                                x-text="t('kanban.add_card', {}, 'Add note')"
+                                x-text="t('sidebar.new_note')"
                             ></button>
                         </div>
                     </template>

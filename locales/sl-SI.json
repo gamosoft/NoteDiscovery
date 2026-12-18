@@ -369,13 +369,8 @@
     "back": "Tabla",
     "close": "Zapri tablo",
     "use_as_folder": "Uporabi kot mapo",
-    "use_as_folder_confirm": "Naj se ta mapa prikaže kot navadna mapa? Zapiski ostanejo, kjer so. Vrstni red stolpcev se pozabi.",
-    "add_column": "Dodaj stolpec",
-    "add_card": "Dodaj zapis",
-    "rename_column": "Preimenuj stolpec",
-    "delete_column": "Izbriši stolpec",
-    "confirm_delete_column": "Izbrišem stolpec \"{{name}}\"?\n\nZapiski v njem se izbrišejo skupaj s stolpcem, vključno z vsebino podmap.\n\nTega ni mogoče preklicati.",
-    "empty_column": "Ni zapisov",
-    "drag_column": "Povleci za prerazporeditev"
+    "use_as_folder_confirm": "Naj se ta mapa prikaže kot navadna mapa? Zapiski ostanejo, kjer so. Vrstni red map se pozabi.",
+    "empty": "Ni zapisov",
+    "drag": "Povleci za prerazporeditev map"
   }
 }
