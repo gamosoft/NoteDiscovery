@@ -363,5 +363,14 @@
   "demo": {
     "title": "TRYB DEMO",
     "warning": "Zawartość jest resetowana codziennie. Zmiany mogą zostać nadpisane przez innych użytkowników."
+  },
+  "kanban": {
+    "open": "Otwórz jako tablicę",
+    "back": "Tablica",
+    "close": "Zamknij tablicę",
+    "use_as_folder": "Użyj jako folderu",
+    "use_as_folder_confirm": "Pokazać ten folder jako zwykły folder? Notatki zostają na miejscu. Kolejność folderów zostanie zapomniana.",
+    "empty": "Brak notatek",
+    "drag": "Przeciągnij, aby zmienić kolejność folderów"
   }
 }

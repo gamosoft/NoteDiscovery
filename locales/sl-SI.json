@@ -363,5 +363,14 @@
   "demo": {
     "title": "DEMO NAČIN",
     "warning": "Vsebina se dnevno ponastavi. Spremembe lahko prepišejo drugi uporabniki."
+  },
+  "kanban": {
+    "open": "Odpri kot tablo",
+    "back": "Tabla",
+    "close": "Zapri tablo",
+    "use_as_folder": "Uporabi kot mapo",
+    "use_as_folder_confirm": "Naj se ta mapa prikaže kot navadna mapa? Zapiski ostanejo, kjer so. Vrstni red map se pozabi.",
+    "empty": "Ni zapisov",
+    "drag": "Povleci za prerazporeditev map"
   }
 }

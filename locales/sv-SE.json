@@ -363,5 +363,14 @@
   "demo": {
     "title": "DEMOLÄGE",
     "warning": "Innehållet återställs varje dag. Andra användare kan skriva över dina ändringar."
+  },
+  "kanban": {
+    "open": "Öppna som tavla",
+    "back": "Tavla",
+    "close": "Stäng tavla",
+    "use_as_folder": "Använd som mapp",
+    "use_as_folder_confirm": "Visa den här mappen som en vanlig mapp? Anteckningarna stannar kvar. Mappordningen glöms.",
+    "empty": "Inga anteckningar",
+    "drag": "Dra för att ändra mapparnas ordning"
   }
 }

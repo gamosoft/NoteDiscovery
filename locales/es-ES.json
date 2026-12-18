@@ -363,5 +363,14 @@
   "demo": {
     "title": "MODO DEMO",
     "warning": "El contenido se reinicia diariamente. Los cambios pueden ser sobrescritos por otros usuarios."
+  },
+  "kanban": {
+    "open": "Abrir como tablero",
+    "back": "Tablero",
+    "close": "Cerrar tablero",
+    "use_as_folder": "Usar como carpeta",
+    "use_as_folder_confirm": "¿Mostrar esta carpeta como una carpeta normal? Las notas se quedan donde están. Se olvida el orden de las carpetas.",
+    "empty": "Sin notas",
+    "drag": "Arrastra para reordenar las carpetas"
   }
 }

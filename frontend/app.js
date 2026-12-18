@@ -319,6 +319,16 @@ function noteApp() {
         
         // Graph state (separate overlay, doesn't affect viewMode)
         showGraph: false,
+        // Folder opened as a board. Empty means the board is closed.
+        // Column order for that folder lives in its .kanban.json, not in the browser.
+        kanbanFolder: '',
+        kanbanOrder: null,
+        // Folders that have a .kanban.json. The columns icon is shown only for these.
+        kanbanBoards: {},
+        kanbanDrag: null,
+        kanbanDropTarget: '',
+        _keepKanban: false,
+        _kanbanSuppressClick: false,
         graphInstance: null,
         graphLoaded: false,
         graphData: null,
@@ -1712,6 +1722,11 @@ function noteApp() {
                 const data = await response.json();
                 this.notes = data.notes;
                 this.allFolders = data.folders || [];
+                const boards = {};
+                for (const path of data.boards || []) {
+                    if (path) boards[path] = true;
+                }
+                this.kanbanBoards = boards;
                 this.buildNoteLookupMaps();
                 this.buildFolderTree();
                 await this.loadTags();
@@ -2814,7 +2829,7 @@ function noteApp() {
         
         // Folder handlers - read from dataset
         handleFolderClick(el) {
-            this.toggleFolder(el.dataset.path);
+            this.goToHomepageFolder(el.dataset.path);
         },
         handleFolderDragOver(el, event) {
             event.preventDefault();
@@ -2842,6 +2857,10 @@ function noteApp() {
         handleDeleteFolderClick(el, event) {
             event.stopPropagation();
             this.deleteFolder(el.dataset.path, el.dataset.name);
+        },
+        handleOpenKanbanClick(el, event) {
+            event.stopPropagation();
+            this.openKanban(el.dataset.path);
         },
         
         // Item (note/media) handlers - read from dataset
@@ -2875,6 +2894,18 @@ function noteApp() {
             let html = '';
             const isExpanded = this.expandedFolders.has(folder.path);
             const esc = (s) => this.escapeHtmlAttr(s); // Shorthand for HTML escaping
+            const isBoard = this.isKanbanBoard(folder.path);
+            const boardButton = isBoard ? `
+                            <button
+                                data-path="${esc(folder.path)}"
+                                onclick="window.$root.handleOpenKanbanClick(this, event)"
+                                class="folder-board-btn"
+                                title="${esc(this.t('kanban.open', {}, 'Open as board'))}"
+                            >
+                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4h6v16H9zM4 8h3v12H4zM17 8h3v12h-3z"></path>
+                                </svg>
+                            </button>` : '';
             
             // Render this folder's header
             // Note: Using native event handlers with data-* attributes instead of Alpine directives
@@ -2897,13 +2928,16 @@ function noteApp() {
                     >
                         <div class="flex items-center gap-1">
                             <button 
+                                data-path="${esc(folder.path)}"
+                                onclick="event.stopPropagation(); window.$root.toggleFolder(this.dataset.path)"
                                 class="flex-shrink-0 w-4 h-4 flex items-center justify-center"
-                                style="color: var(--text-tertiary); cursor: pointer; transition: transform 0.2s; pointer-events: none; margin-left: -5px; ${isExpanded ? 'transform: rotate(90deg);' : ''}"
+                                style="color: var(--text-tertiary); cursor: pointer; transition: transform 0.2s; margin-left: -5px; ${isExpanded ? 'transform: rotate(90deg);' : ''}"
                             >
                                 <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
                                     <path d="M6 4l4 4-4 4V4z"/>
                                 </svg>
                             </button>
+                            ${boardButton}
                             <span class="flex items-center gap-1 flex-1" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; pointer-events: none;" title="${esc(folder.name)}">
                                 <span>${esc(folder.name)}</span>
                                 ${folder.notes.length === 0 && (!folder.children || Object.keys(folder.children).length === 0) ? `<span class="text-xs" style="color: var(--text-tertiary); font-weight: 400;">(${this.t('folders.empty')})</span>` : ''}
@@ -3559,6 +3593,8 @@ function noteApp() {
             // Close mobile sidebar when a media file is selected, same as loadNote
             this.mobileSidebarOpen = false;
             this.showGraph = false; // Ensure graph is closed
+            this.kanbanFolder = '';
+            this.kanbanOrder = null;
             this.currentNote = '';
             this.currentNoteName = '';
             this.noteContent = '';
@@ -4874,6 +4910,8 @@ function noteApp() {
                         const errorData = await response.json().catch(() => ({}));
                         throw new Error(errorData.detail || this.t('move.failed_folder'));
                     }
+                    this._noteKanbanFolderMove(draggedPath, newPath);
+                    if (this.kanbanFolder) await this.loadKanbanOrder();
                     await this.loadSharedNotePaths();
                 } catch (error) {
                     console.error('Failed to move folder:', error);
@@ -4930,6 +4968,12 @@ function noteApp() {
         
         // Load a specific note
         async loadNote(notePath, updateHistory = true, searchQuery = '') {
+            const keepKanban = this._keepKanban;
+            this._keepKanban = false;
+            if (!keepKanban) {
+                this.kanbanFolder = '';
+                this.kanbanOrder = null;
+            }
             try {
                 // Close mobile sidebar when a note is selected
                 this.mobileSidebarOpen = false;
@@ -5599,6 +5643,7 @@ function noteApp() {
                     body: JSON.stringify({ content: '' })
                 });
                 if (!response.ok) throw new Error('Server returned error');
+                if (this._noteOnOpenBoard(notePath)) this._keepKanban = true;
                 await this.loadNote(notePath);
                 this.focusEditorForNewNote();
                 return true;
@@ -5622,6 +5667,10 @@ function noteApp() {
                     body: JSON.stringify({ path: folderPath })
                 });
                 if (!response.ok) throw new Error('Server returned error');
+                if (this.kanbanFolder && targetFolder === this.kanbanFolder) {
+                    await this._kanbanAppendColumn(folderPath.split('/').pop());
+                    return true;
+                }
                 this.goToHomepageFolder(folderPath);
                 return true;
             } catch (error) {
@@ -5758,6 +5807,8 @@ function noteApp() {
                     body: JSON.stringify({ oldPath: folderPath, newPath: newPath })
                 });
                 if (!response.ok) throw new Error('Server returned error');
+                this._noteKanbanFolderMove(folderPath, newPath);
+                if (this.kanbanFolder) await this.loadKanbanOrder();
                 await this.loadSharedNotePaths();
                 return true;
             } catch (error) {
@@ -5774,8 +5825,9 @@ function noteApp() {
                 message: this.t('folders.confirm_delete', { name: folderName }),
             });
             if (!ok) return;
-            
+
             const folderPrefix = folderPath + '/';
+            this._dropKanbanUnder(folderPath);
             
             this._optimisticRemoveFolderTree(folderPath);
             this._rebuildTreeAfterMutation();
@@ -5803,6 +5855,7 @@ function noteApp() {
             } catch (error) {
                 ErrorHandler.handle('delete folder', error);
                 await this.loadNotes({ silent: true });
+                if (this.kanbanFolder) await this.loadKanbanOrder();
             }
         },
         
@@ -9212,9 +9265,429 @@ function noteApp() {
             }
         },
         
+        // A folder drawn as columns. Subfolders are the columns; notes in them are the cards.
+        openGraph() {
+            this.closeKanban();
+            this.showGraph = true;
+            this.initGraph();
+        },
+
+        async openKanban(folderPath) {
+            if (!folderPath) return;
+            const leavingNote = !!(this.currentNote || this.currentMedia);
+            await this._flushPendingSave();
+            this.showGraph = false;
+            if (this.currentMediaType === 'drawing') {
+                this._drawingDisconnectResizeObserver();
+                this._drawingCancelAutosave();
+            }
+            this.closeMediaViewer();
+            this.currentNote = '';
+            this.currentNoteName = '';
+            this.noteContent = '';
+            this.noteBaseHash = null;
+            this.outline = [];
+            this.backlinks = [];
+            this.shareInfo = null;
+            document.title = this.appName;
+            this.mobileSidebarOpen = false;
+            this.kanbanFolder = folderPath;
+            if (leavingNote || window.location.pathname !== '/') {
+                window.history.pushState(
+                    { homepageFolder: this.selectedHomepageFolder || '' },
+                    '',
+                    '/'
+                );
+            }
+            const boardState = await this.loadKanbanOrder();
+            if (this.kanbanFolder !== folderPath) return;
+            if (boardState === 'missing') {
+                const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase());
+                const saved = await this.saveKanbanOrder(this._kanbanChildNames().slice().sort(byName));
+                if (saved) this._setKanbanBoard(folderPath, true);
+            } else if (boardState === 'ready') {
+                this._setKanbanBoard(folderPath, true);
+            }
+        },
+
+        closeKanban() {
+            this.kanbanFolder = '';
+            this.kanbanOrder = null;
+            this.kanbanDrag = null;
+            this.kanbanDropTarget = '';
+        },
+
+        async backToKanban() {
+            await this._flushPendingSave();
+            if (this.currentMediaType === 'drawing') {
+                this._drawingDisconnectResizeObserver();
+                this._drawingCancelAutosave();
+            }
+            this.closeMediaViewer();
+            this.currentNote = '';
+            this.currentNoteName = '';
+            this.noteContent = '';
+            this.noteBaseHash = null;
+            this.outline = [];
+            this.backlinks = [];
+            this.shareInfo = null;
+            document.title = this.appName;
+            window.history.replaceState(
+                { homepageFolder: this.selectedHomepageFolder || '' },
+                '',
+                '/'
+            );
+        },
+
+        openKanbanCard(path) {
+            if (this._kanbanSuppressClick) {
+                this._kanbanSuppressClick = false;
+                return;
+            }
+            this._keepKanban = true;
+            this.loadNote(path);
+        },
+
+        async _flushPendingSave() {
+            if (!this.saveTimeout) return;
+            clearTimeout(this.saveTimeout);
+            this.saveTimeout = null;
+            await this.saveNote();
+        },
+
+        // True when the note sits on the open board: in the folder, or in a column.
+        _noteOnOpenBoard(notePath) {
+            if (!this.kanbanFolder || !notePath) return false;
+            const folder = notePath.includes('/') ? notePath.slice(0, notePath.lastIndexOf('/')) : '';
+            if (folder === this.kanbanFolder) return true;
+            const prefix = this.kanbanFolder + '/';
+            return folder.startsWith(prefix) && !folder.slice(prefix.length).includes('/');
+        },
+
+        _kanbanChildNames() {
+            if (!this.kanbanFolder) return [];
+            const prefix = this.kanbanFolder + '/';
+            const names = [];
+            for (const path of this.allFolders) {
+                if (!path.startsWith(prefix)) continue;
+                const rest = path.slice(prefix.length);
+                if (!rest || rest.includes('/') || rest.startsWith('.')) continue;
+                if (this.hideUnderscoreFolders && rest.startsWith('_')) continue;
+                names.push(rest);
+            }
+            return names;
+        },
+
+        kanbanColumns() {
+            const names = this._kanbanChildNames();
+            const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase());
+            const saved = Array.isArray(this.kanbanOrder) ? this.kanbanOrder : null;
+            let ordered;
+            if (!saved) {
+                ordered = names.slice().sort(byName);
+            } else {
+                const have = new Set(names);
+                ordered = saved.filter(name => have.has(name));
+                const rest = names.filter(name => !ordered.includes(name)).sort(byName);
+                ordered = ordered.concat(rest);
+            }
+            return ordered.map(name => ({
+                name,
+                path: this.kanbanFolder + '/' + name,
+            }));
+        },
+
+        kanbanBoardColumns() {
+            if (!this.kanbanFolder) return [];
+            const pinned = {
+                name: this.kanbanFolder.split('/').pop(),
+                path: this.kanbanFolder,
+                pinned: true,
+            };
+            return [pinned].concat(this.kanbanColumns().map(col => ({ ...col, pinned: false })));
+        },
+
+        kanbanNotes(folderPath) {
+            const folder = folderPath || '';
+            return this.notes
+                .filter(note => note.type === 'note' && (note.folder || '') === folder)
+                .slice()
+                .sort(this.getSortComparator());
+        },
+
+        async loadKanbanOrder() {
+            const folder = this.kanbanFolder;
+            if (!folder) {
+                this.kanbanOrder = null;
+                return 'missing';
+            }
+            try {
+                const response = await fetch('/api/kanban?folder=' + encodeURIComponent(folder));
+                if (!response.ok) throw new Error('Server returned error');
+                const data = await response.json();
+                if (this.kanbanFolder !== folder) return 'error';
+                this.kanbanOrder = data.columns ?? null;
+                return this.kanbanOrder === null ? 'missing' : 'ready';
+            } catch (error) {
+                if (this.kanbanFolder === folder) this.kanbanOrder = null;
+                ErrorHandler.handle('load board', error, false);
+                return 'error';
+            }
+        },
+
+        async saveKanbanOrder(columns) {
+            const folder = this.kanbanFolder;
+            if (!folder) return;
+            this.kanbanOrder = columns.slice();
+            try {
+                const response = await fetch('/api/kanban', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ folder, columns }),
+                });
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.detail || 'Server returned error');
+                }
+                return true;
+            } catch (error) {
+                ErrorHandler.handle('save board order', error);
+                await this.loadKanbanOrder();
+                return false;
+            }
+        },
+
+        async _kanbanAppendColumn(name) {
+            if (!name) return;
+            const names = this.kanbanColumns().map(col => col.name).filter(entry => entry !== name);
+            await this.saveKanbanOrder(names.concat(name));
+        },
+
+        _retargetKanban(oldPath, newPath) {
+            if (!this.kanbanFolder) return;
+            if (this.kanbanFolder === oldPath) {
+                this.kanbanFolder = newPath;
+            } else if (this.kanbanFolder.startsWith(oldPath + '/')) {
+                this.kanbanFolder = newPath + this.kanbanFolder.slice(oldPath.length);
+            }
+        },
+
+        isKanbanBoard(folderPath) {
+            return !!(folderPath && this.kanbanBoards && this.kanbanBoards[folderPath]);
+        },
+
+        _setKanbanBoard(folderPath, enabled) {
+            if (!folderPath) return;
+            const next = Object.assign({}, this.kanbanBoards);
+            if (enabled) next[folderPath] = true;
+            else delete next[folderPath];
+            this.kanbanBoards = next;
+        },
+
+        _retargetKanbanBoards(oldPath, newPath) {
+            if (!this.kanbanBoards || oldPath === newPath) return;
+            const oldPrefix = oldPath + '/';
+            const newPrefix = newPath + '/';
+            const next = {};
+            let changed = false;
+            for (const path of Object.keys(this.kanbanBoards)) {
+                let updated = path;
+                if (path === oldPath) updated = newPath;
+                else if (path.startsWith(oldPrefix)) updated = newPrefix + path.slice(oldPrefix.length);
+                if (updated !== path) changed = true;
+                next[updated] = true;
+            }
+            if (changed) this.kanbanBoards = next;
+        },
+
+        _forgetKanbanBoardsUnder(folderPath) {
+            if (!this.kanbanBoards || !folderPath) return;
+            const prefix = folderPath + '/';
+            const next = {};
+            let changed = false;
+            for (const path of Object.keys(this.kanbanBoards)) {
+                if (path === folderPath || path.startsWith(prefix)) {
+                    changed = true;
+                    continue;
+                }
+                next[path] = true;
+            }
+            if (changed) this.kanbanBoards = next;
+        },
+
+        async useKanbanAsFolder() {
+            const folder = this.kanbanFolder;
+            if (!folder) return;
+            const ok = await this.confirmModalAsk({
+                message: this.t('kanban.use_as_folder_confirm', {}, 'Show this folder as a normal folder? Notes stay where they are. The folder order is forgotten.'),
+                danger: false,
+                confirmLabel: this.t('kanban.use_as_folder', {}, 'Use as folder'),
+            });
+            if (!ok || this.kanbanFolder !== folder) return;
+            try {
+                const response = await fetch('/api/kanban?folder=' + encodeURIComponent(folder), { method: 'DELETE' });
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.detail || 'Server returned error');
+                }
+                this._setKanbanBoard(folder, false);
+                if (this.kanbanFolder === folder) this.closeKanban();
+            } catch (error) {
+                ErrorHandler.handle('use folder', error);
+            }
+        },
+
+        // A renamed or moved folder may be the board, or one of its columns.
+        _noteKanbanFolderMove(oldPath, newPath) {
+            const parentOf = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+            const oldParent = parentOf(oldPath);
+            const newParent = parentOf(newPath);
+            const oldName = oldPath.split('/').pop();
+            const newName = newPath.split('/').pop();
+            const boardBefore = this.kanbanFolder;
+            this._retargetKanban(oldPath, newPath);
+            this._retargetKanbanBoards(oldPath, newPath);
+            if (!Array.isArray(this.kanbanOrder)) return;
+            if (oldParent === newParent && oldParent === boardBefore) {
+                this.kanbanOrder = this.kanbanOrder.map(name => name === oldName ? newName : name);
+                return;
+            }
+            if (oldParent === boardBefore) {
+                this.kanbanOrder = this.kanbanOrder.filter(name => name !== oldName);
+            }
+            if (newParent === this.kanbanFolder && !this.kanbanOrder.includes(newName)) {
+                this.kanbanOrder = this.kanbanOrder.concat(newName);
+            }
+        },
+
+        _dropKanbanUnder(folderPath) {
+            this._forgetKanbanBoardsUnder(folderPath);
+            if (!this.kanbanFolder) return;
+            const prefix = folderPath + '/';
+            if (this.kanbanFolder === folderPath || this.kanbanFolder.startsWith(prefix)) {
+                this.closeKanban();
+                return;
+            }
+            const parent = folderPath.includes('/') ? folderPath.slice(0, folderPath.lastIndexOf('/')) : '';
+            if (parent === this.kanbanFolder && Array.isArray(this.kanbanOrder)) {
+                const name = folderPath.split('/').pop();
+                this.kanbanOrder = this.kanbanOrder.filter(entry => entry !== name);
+            }
+        },
+
+        kanbanHeaderDragStart(name, event) {
+            this.kanbanDrag = { kind: 'column', name };
+            this._kanbanSuppressClick = false;
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', name);
+            event.stopPropagation();
+        },
+
+        kanbanCardDragStart(path, event) {
+            this.kanbanDrag = { kind: 'card', path };
+            this._kanbanSuppressClick = false;
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', path);
+            event.stopPropagation();
+        },
+
+        kanbanDragOver(path, event) {
+            if (!this.kanbanDrag) return;
+            event.preventDefault();
+            this.kanbanDropTarget = path;
+        },
+
+        kanbanDragEnd() {
+            this._kanbanSuppressClick = true;
+            this.kanbanDrag = null;
+            this.kanbanDropTarget = '';
+            setTimeout(() => {
+                this._kanbanSuppressClick = false;
+            }, 0);
+        },
+
+        async kanbanHeaderDrop(name, event) {
+            event.preventDefault();
+            event.stopPropagation();
+            const drag = this.kanbanDrag;
+            this.kanbanDrag = null;
+            this.kanbanDropTarget = '';
+            if (!drag || !this.kanbanFolder) return;
+            if (drag.kind === 'column') {
+                await this._reorderKanbanColumn(drag.name, name);
+                return;
+            }
+            if (drag.kind === 'card') {
+                await this._moveNoteToFolder(drag.path, this.kanbanFolder + '/' + name);
+            }
+        },
+
+        async kanbanColumnDrop(folderPath, event) {
+            event.preventDefault();
+            const drag = this.kanbanDrag;
+            this.kanbanDrag = null;
+            this.kanbanDropTarget = '';
+            if (!drag || !this.kanbanFolder) return;
+            if (drag.kind === 'card') {
+                await this._moveNoteToFolder(drag.path, folderPath);
+                return;
+            }
+            if (drag.kind === 'column' && folderPath !== this.kanbanFolder) {
+                await this._reorderKanbanColumn(drag.name, folderPath.split('/').pop());
+            }
+        },
+
+        async _reorderKanbanColumn(fromName, toName) {
+            if (!fromName || !toName || fromName === toName) return;
+            const names = this.kanbanColumns().map(col => col.name);
+            const from = names.indexOf(fromName);
+            const to = names.indexOf(toName);
+            if (from < 0 || to < 0) return;
+            names.splice(from, 1);
+            names.splice(to, 0, fromName);
+            await this.saveKanbanOrder(names);
+        },
+
+        // Board-only move. The sidebar drop path is left alone.
+        async _moveNoteToFolder(notePath, targetFolderPath) {
+            const item = this.notes.find(note => note.path === notePath);
+            if (!item || item.type !== 'note') return;
+            const filename = notePath.split('/').pop();
+            const newPath = targetFolderPath ? `${targetFolderPath}/${filename}` : filename;
+            if (newPath === notePath) return;
+
+            const wasFavorited = this.favoritesSet.has(notePath);
+            const wasCurrent = this.currentNote === notePath;
+            this._optimisticRenameNote(notePath, newPath);
+            this._rebuildTreeAfterMutation();
+            if (wasFavorited) {
+                this.favorites = this.favorites.map(path => path === notePath ? newPath : path);
+                this.favoritesSet = new Set(this.favorites);
+                this.saveFavorites();
+            }
+            if (wasCurrent) this.currentNote = newPath;
+
+            try {
+                const response = await fetch('/api/notes/move', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ oldPath: notePath, newPath }),
+                });
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.detail || this.t('move.failed_note'));
+                }
+                await this.loadSharedNotePaths();
+            } catch (error) {
+                this.toast(error.message || this.t('move.failed_note'), { type: 'error' });
+                await this.loadNotes({ silent: true });
+            }
+        },
+
         // Homepage folder navigation methods
         goToHomepageFolder(folderPath) {
             this.showGraph = false; // Close graph when navigating
+            this.closeKanban();
             this.selectedHomepageFolder = folderPath || '';
             this.homepageNameQuery = '';
             
@@ -9241,6 +9714,7 @@ function noteApp() {
         // Navigate to homepage root and clear all editor state
         goHome() {
             this.showGraph = false; // Close graph when going home
+            this.closeKanban();
             this.selectedHomepageFolder = '';
             this.homepageNameQuery = '';
             this.currentNote = '';

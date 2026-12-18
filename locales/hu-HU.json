@@ -363,5 +363,14 @@
   "demo": {
     "title": "DEMÓ MÓD",
     "warning": "A tartalom naponta visszaáll. A módosításokat más felhasználók felülírhatják."
+  },
+  "kanban": {
+    "open": "Megnyitás táblaként",
+    "back": "Tábla",
+    "close": "Tábla bezárása",
+    "use_as_folder": "Használat mappaként",
+    "use_as_folder_confirm": "Ez a mappa jelenjen meg normál mappaként? A jegyzetek a helyükön maradnak. A mappák sorrendje elveszik.",
+    "empty": "Nincs jegyzet",
+    "drag": "Húzd a mappák átrendezéséhez"
   }
 }

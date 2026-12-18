@@ -363,5 +363,14 @@
   "demo": {
     "title": "MODALITÀ DEMO",
     "warning": "I contenuti vengono ripristinati ogni giorno. Le modifiche potrebbero essere sovrascritte da altri utenti."
+  },
+  "kanban": {
+    "open": "Apri come bacheca",
+    "back": "Bacheca",
+    "close": "Chiudi bacheca",
+    "use_as_folder": "Usa come cartella",
+    "use_as_folder_confirm": "Mostrare questa cartella come una cartella normale? Le note restano al loro posto. L'ordine delle cartelle viene dimenticato.",
+    "empty": "Nessuna nota",
+    "drag": "Trascina per riordinare le cartelle"
   }
 }

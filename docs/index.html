@@ -7,8 +7,8 @@
     <!-- Primary Meta Tags -->
     <title>NoteDiscovery - Your Self-Hosted Knowledge Base</title>
     <meta name="title" content="NoteDiscovery - Your Self-Hosted Knowledge Base">
-    <meta name="description" content="Self-hosted Markdown knowledge base with AI assistant integration (MCP) for Claude & Cursor, wikilinks, graph view, drawing editor, LaTeX, Mermaid — free and open source.">
-    <meta name="keywords" content="markdown notes, self-hosted, knowledge base, MCP, Claude, Cursor, obsidian alternative, open source">
+    <meta name="description" content="Self-hosted Markdown knowledge base with kanban boards, AI assistant integration (MCP) for Claude & Cursor, wikilinks, graph view, drawing editor, LaTeX, Mermaid — free and open source.">
+    <meta name="keywords" content="markdown notes, self-hosted, knowledge base, kanban, kanban board, folder kanban, self-hosted kanban, MCP, Claude, Cursor, obsidian alternative, open source">
     <meta name="author" content="Gamosoft">
     <meta name="robots" content="index, follow, max-image-preview:large">
     <link rel="canonical" href="https://www.notediscovery.com">
@@ -21,7 +21,7 @@
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://www.notediscovery.com">
     <meta property="og:title" content="NoteDiscovery - Your Self-Hosted Knowledge Base">
-    <meta property="og:description" content="AI-powered note-taking with MCP integration for Claude, Cursor & more. Wikilinks, graph view, drawing editor, LaTeX, Mermaid. Self-hosted, free, open source.">
+    <meta property="og:description" content="AI-powered note-taking with kanban boards and MCP integration for Claude, Cursor & more. Wikilinks, graph view, drawing editor, LaTeX, Mermaid. Self-hosted, free, open source.">
     <meta property="og:image" content="https://www.notediscovery.com/og-image.png">
     <meta property="og:image:type" content="image/png">
     <meta property="og:image:width" content="1200">
@@ -36,7 +36,7 @@
     <meta name="twitter:creator" content="@gamosoft">
     <meta name="twitter:url" content="https://www.notediscovery.com">
     <meta name="twitter:title" content="NoteDiscovery - Your Self-Hosted Knowledge Base">
-    <meta name="twitter:description" content="AI-powered note-taking with MCP for Claude & Cursor. Wikilinks, graph view, drawing editor, LaTeX, Mermaid. Self-hosted, free, open source.">
+    <meta name="twitter:description" content="AI-powered note-taking with kanban boards and MCP for Claude & Cursor. Wikilinks, graph view, drawing editor, LaTeX, Mermaid. Self-hosted, free, open source.">
     <meta name="twitter:image" content="https://www.notediscovery.com/og-image.png">
     <meta name="twitter:image:alt" content="NoteDiscovery — self-hosted Markdown knowledge base">
 
@@ -474,7 +474,7 @@
             animation: fadeInScale 0.6s ease-out forwards;
         }
 
-        /* Stagger animation delays for feature cards (15 cards) */
+        /* Stagger animation delays for feature cards (16 cards) */
         .feature.animated:nth-child(1) { animation-delay: 0s; }
         .feature.animated:nth-child(2) { animation-delay: 0.1s; }
         .feature.animated:nth-child(3) { animation-delay: 0.2s; }
@@ -490,6 +490,7 @@
         .feature.animated:nth-child(13) { animation-delay: 0.2s; }
         .feature.animated:nth-child(14) { animation-delay: 0.3s; }
         .feature.animated:nth-child(15) { animation-delay: 0.4s; }
+        .feature.animated:nth-child(16) { animation-delay: 0.45s; }
 
         .screenshot-section {
             margin: 4rem 0 3rem 0;
@@ -850,7 +851,7 @@
         <div class="hero animate-on-scroll">
             <div class="hero-content">
                 <h2>Take Control of Your Notes</h2>
-                <p>A lightweight, privacy-focused note-taking application with powerful features: AI assistant integration (MCP), LaTeX math equations, Mermaid diagrams, an embedded drawing editor for quick sketches, smart tags, custom templates, code highlighting, and more. Write and organize your notes with a beautiful, modern interface all running on your own server.</p>
+                <p>A lightweight, privacy-focused note-taking application with powerful features: kanban boards, AI assistant integration (MCP), LaTeX math equations, Mermaid diagrams, an embedded drawing editor for quick sketches, smart tags, custom templates, code highlighting, and more. Write and organize your notes with a beautiful, modern interface all running on your own server.</p>
                 <div class="cta-buttons">
                     <a href="https://gamosoft-notediscovery-demo.hf.space" class="cta-button demo" target="_blank" rel="noopener" data-track="cta_demo_click" data-track-location="header">Try Live Demo</a>
                     <a href="https://github.com/gamosoft/NoteDiscovery" class="cta-button" target="_blank" rel="noopener" data-track="cta_github_click" data-track-location="header" data-track-intent="get_started">Get Started on GitHub →</a>
@@ -956,7 +957,24 @@
                                 </picture>
                             </div>
                         </div>
-                        <!-- Slide 6: Graph View -->
+                        <!-- Slide 6: Kanban -->
+                        <div class="carousel-slide">
+                            <div class="screenshot-frame">
+                                <div class="screenshot-window-bar">
+                                    <div class="screenshot-dots" aria-hidden="true">
+                                        <div class="screenshot-dot"></div>
+                                        <div class="screenshot-dot"></div>
+                                        <div class="screenshot-dot"></div>
+                                    </div>
+                                    <span class="screenshot-title">Kanban boards • Open any folder as a board</span>
+                                </div>
+                                <picture>
+                                    <source srcset="carousel-8.webp" type="image/webp">
+                                    <img src="carousel-8.png" alt="NoteDiscovery kanban board for a folder, with its folders and notes" width="1855" height="993" loading="lazy" decoding="async">
+                                </picture>
+                            </div>
+                        </div>
+                        <!-- Slide 7: Graph View -->
                         <div class="carousel-slide">
                             <div class="screenshot-frame">
                                 <div class="screenshot-window-bar">
@@ -973,7 +991,7 @@
                                 </picture>
                             </div>
                         </div>
-                        <!-- Slide 7: Mobile Support -->
+                        <!-- Slide 8: Mobile Support -->
                         <div class="carousel-slide">
                             <div class="screenshot-frame">
                                 <div class="screenshot-window-bar">
@@ -1003,6 +1021,7 @@
                         <button class="carousel-indicator" onclick="goToSlide(4)" aria-label="Slide 5"></button>
                         <button class="carousel-indicator" onclick="goToSlide(5)" aria-label="Slide 6"></button>
                         <button class="carousel-indicator" onclick="goToSlide(6)" aria-label="Slide 7"></button>
+                        <button class="carousel-indicator" onclick="goToSlide(7)" aria-label="Slide 8"></button>
                     </div>
                     <button class="carousel-btn" onclick="moveCarousel(1)" aria-label="Next screenshot">›</button>
                 </div>
@@ -1068,6 +1087,12 @@
                 <div class="feature-icon">🕸️</div>
                 <h3>Graph View</h3>
                 <p>Interactive visualization of connected notes. Drag to explore relationships.</p>
+            </div>
+
+            <div class="feature animate-on-scroll">
+                <div class="feature-icon">🗂️</div>
+                <h3>Kanban boards</h3>
+                <p>Open any folder as a kanban board. The folders inside it line up across the board, and the notes in them are the cards.</p>
             </div>
 
             <div class="feature animate-on-scroll">
@@ -1320,7 +1345,7 @@
 
         // Screenshot Carousel
         let currentSlide = 0;
-        const totalSlides = 7;
+        const totalSlides = 8;
         let autoPlayInterval;
 
         function updateCarousel() {
@@ -1430,7 +1455,7 @@
       "@type": "SoftwareApplication",
       "name": "NoteDiscovery",
       "alternateName": "NoteDiscovery - Your Self-Hosted Knowledge Base",
-      "description": "A lightweight, AI-powered Markdown note-taking application with MCP integration for Claude, Cursor and other AI assistants. Features wikilinks, graph view, drawing editor, LaTeX math, Mermaid diagrams, tags, templates, and code highlighting. Self-hosted Obsidian/Evernote alternative. Free and open source.",
+      "description": "A lightweight, AI-powered Markdown note-taking application with kanban boards and MCP integration for Claude, Cursor and other AI assistants. Features wikilinks, graph view, drawing editor, LaTeX math, Mermaid diagrams, tags, templates, and code highlighting. Self-hosted Obsidian/Evernote alternative. Free and open source.",
       "url": "https://www.notediscovery.com",
       "image": "https://www.notediscovery.com/og-image.png",
       "screenshot": [
@@ -1439,6 +1464,7 @@
         "https://www.notediscovery.com/carousel-3.jpg",
         "https://www.notediscovery.com/carousel-4.jpg",
         "https://www.notediscovery.com/carousel-5.jpg",
+        "https://www.notediscovery.com/carousel-8.png",
         "https://www.notediscovery.com/carousel-6.jpg",
         "https://www.notediscovery.com/carousel-7.png"
       ],
@@ -1446,9 +1472,9 @@
       "applicationSubCategory": "NoteTakingApplication",
       "operatingSystem": "Linux, Windows, macOS",
       "browserRequirements": "Requires a modern browser with JavaScript enabled",
-      "softwareVersion": "0.36.5",
+      "softwareVersion": "0.37.0",
       "datePublished": "2025-01-15",
-      "dateModified": "2026-12-09",
+      "dateModified": "2026-12-18",
       "inLanguage": "en",
       "license": "https://opensource.org/licenses/MIT",
       "downloadUrl": "https://github.com/gamosoft/NoteDiscovery",

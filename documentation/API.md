@@ -639,7 +639,7 @@ Unlike the HTML export above, this returns the **raw files** exactly as they are
 
 **Notes:**
 - Note content is not parsed, so media referenced from a *different* folder is not pulled in: archiving a folder gives you that folder
-- Anything whose name begins with a `.` is left out, at any depth — dot-directories are not descended into at all, and a `folder` containing a dot-component is refused. That covers tooling state (`.git`, `.obsidian`) and the app's own `.share-tokens.json`, so **the archive holds your notes and attachments, not app state or credentials**. Handing it to someone else cannot leak working share links
+- Anything whose name begins with a `.` is left out, at any depth — dot-directories are not descended into at all, and a `folder` containing a dot-component is refused. That covers tooling state (`.git`, `.obsidian`) and the app's own `.share-tokens.json`, so **the archive holds your notes and attachments, not app state or credentials**. Handing it to someone else cannot leak working share links. The one exception is `.kanban.json`, the saved order of the folders on a kanban board: it is included so a zip restored into a vault keeps that order
 - Symlinks are skipped, files and directories alike, so an archive can never contain anything from outside the vault
 - Already-compressed files (images, audio, video, PDFs) are stored rather than deflated, which is roughly six times faster for the same size
 - The response sets `Content-Encoding: identity` so the archive is not gzipped a second time in transit and keeps its `Content-Length`

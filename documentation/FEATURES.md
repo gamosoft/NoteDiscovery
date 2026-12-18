@@ -47,7 +47,10 @@
 - **Self-contained** - Exported files work offline with no dependencies
 - **Theme-aware** - Export uses your current theme for consistent appearance
 - **Full rendering** - MathJax equations, Mermaid diagrams, and syntax highlighting included
-- **Download notes** - Settings → *Your notes* gets all notes, or one folder, with attachments, exactly as stored, in one zip (the `/api/archive` endpoint, see [API.md](API.md))
+- **Download notes** - Settings → *Your notes* gets all notes, or one folder, with attachments, exactly as stored, in one zip (the `/api/archive` endpoint, see [API.md](API.md)). A folder opened as a kanban board keeps its folder order in that zip (`.kanban.json`); other dotfiles stay out
+
+### Kanban boards
+Any folder can open as a kanban board: the folders inside it line up across the board, and the notes directly inside them are the cards. From the folder’s card or list view, **Open as board** saves that folder order in `.kanban.json`, and the board icon then stays visible in the tree, on the card, and in the list. Click the folder name to see cards or a list; the arrow only expands the tree; the board icon opens the kanban board. **Use as folder** forgets the order and leaves every note where it is. Deleting a folder on the board uses the same confirmation as deleting it from the tree, and removes the notes inside it.
 
 ## ✏️ Drawing editor
 

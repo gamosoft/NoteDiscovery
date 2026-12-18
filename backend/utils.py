@@ -163,7 +163,7 @@ def _scan_cache_get(key: Tuple[str, bool]) -> Optional[Tuple[List[Dict], List[st
         return value
 
 
-def _scan_cache_set(key: Tuple[str, bool], value: Tuple[List[Dict], List[str]]) -> None:
+def _scan_cache_set(key: Tuple[str, bool], value: Tuple[List[Dict], List[str], List[str]]) -> None:
     with _SCAN_WALK_CACHE_LOCK:
         _SCAN_WALK_CACHE[key] = (time.monotonic(), value)
 
@@ -280,6 +280,8 @@ def collect_folder_files(notes_dir: str, folder: Path) -> Tuple[List[Tuple[Path,
 
     Skipped: symlinks, and dot-files and dot-directories, which is where editor
     and tooling state lives (``.git``, ``.obsidian``) rather than anyone's notes.
+    ``.kanban.json`` is the exception: it is the saved order of the folders on a
+    board, and a backup that omitted it would forget that order.
     """
     collected: List[Tuple[Path, str]] = []
     total_bytes = 0
@@ -293,7 +295,7 @@ def collect_folder_files(notes_dir: str, folder: Path) -> Tuple[List[Tuple[Path,
         )
 
         for filename in sorted(filenames):
-            if filename.startswith('.'):
+            if filename.startswith('.') and filename != '.kanban.json':
                 continue
             file_path = root_path / filename
             if file_path.is_symlink() or not file_path.is_file():
@@ -339,7 +341,7 @@ def create_folder(notes_dir: str, folder_path: str) -> bool:
     return True
 
 
-def scan_notes_fast_walk(notes_dir: str, use_cache: bool = True, include_media: bool = False) -> Tuple[List[Dict], List[str]]:
+def scan_notes_fast_walk(notes_dir: str, use_cache: bool = True, include_media: bool = False) -> Tuple[List[Dict], List[str], List[str]]:
     """Fast scanner using os.walk (pure Python + stdlib).
 
     Args:
@@ -357,7 +359,7 @@ def scan_notes_fast_walk(notes_dir: str, use_cache: bool = True, include_media: 
             media_cache_key = (str(notes_path.resolve()), True)
             media_cached = _scan_cache_get(media_cache_key)
             if media_cached is not None:
-                media_notes, media_folders = media_cached
+                media_notes, media_folders, media_boards = media_cached
                 normalized_notes = []
                 for note in media_notes:
                     if not Path(note.get("path", "")).match("*.md"):
@@ -366,7 +368,7 @@ def scan_notes_fast_walk(notes_dir: str, use_cache: bool = True, include_media: 
                     normalized_note["type"] = "note"
                     normalized_notes.append(normalized_note)
 
-                normalized_value = (normalized_notes, media_folders)
+                normalized_value = (normalized_notes, media_folders, media_boards)
                 _scan_cache_set(cache_key, normalized_value)
                 return normalized_value
 
@@ -374,6 +376,9 @@ def scan_notes_fast_walk(notes_dir: str, use_cache: bool = True, include_media: 
     # the markdown files we collected here.
     notes: List[Dict] = []
     folders_set = set()
+    # Folders that already have a column order. The name is seen here and then
+    # skipped with the other dotfiles, so it never becomes a note.
+    boards_set = set()
     md_to_extract: List[Tuple[int, Path, str]] = []  # (index, full_path, rel_path)
 
     for root, dirnames, filenames in os.walk(notes_path):
@@ -385,6 +390,8 @@ def scan_notes_fast_walk(notes_dir: str, use_cache: bool = True, include_media: 
             folders_set.add(rel_folder)
 
         for filename in filenames:
+            if filename == ".kanban.json":
+                boards_set.add("" if rel_folder == "." else rel_folder)
             if filename.startswith('.'):
                 continue
 
@@ -454,7 +461,11 @@ def scan_notes_fast_walk(notes_dir: str, use_cache: bool = True, include_media: 
     for n in notes:
         n.pop("_mtime", None)
 
-    value = (sorted(notes, key=lambda x: x.get('modified', ''), reverse=True), sorted(folders_set))
+    value = (
+        sorted(notes, key=lambda x: x.get('modified', ''), reverse=True),
+        sorted(folders_set),
+        sorted(boards_set),
+    )
     if use_cache:
         _scan_cache_set(cache_key, value)
     return value
@@ -516,6 +527,8 @@ def move_folder(notes_dir: str, old_path: str, new_path: str) -> tuple[bool, str
 
     note_index.on_folder_renamed(notes_dir, old_full_path, new_full_path)
     _scan_cache_invalidate()
+    from .kanban import note_folder_moved
+    note_folder_moved(notes_dir, old_path, new_path)
     return True, ""
 
 
@@ -546,6 +559,8 @@ def delete_folder(notes_dir: str, folder_path: str) -> bool:
         shutil.rmtree(full_path)
         note_index.on_folder_deleted(notes_dir, full_path)
         _scan_cache_invalidate()
+        from .kanban import note_folder_removed
+        note_folder_removed(notes_dir, folder_path)
         return True
     except Exception as e:
         logger.error("Error deleting folder '%s': %s", folder_path, e)

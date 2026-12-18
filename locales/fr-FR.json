@@ -363,5 +363,14 @@
   "demo": {
     "title": "MODE DÉMO",
     "warning": "Le contenu est réinitialisé quotidiennement. Les modifications peuvent être écrasées par d'autres utilisateurs."
+  },
+  "kanban": {
+    "open": "Ouvrir en tableau",
+    "back": "Tableau",
+    "close": "Fermer le tableau",
+    "use_as_folder": "Utiliser comme dossier",
+    "use_as_folder_confirm": "Afficher ce dossier comme un dossier ordinaire ? Les notes restent à leur place. L'ordre des dossiers est oublié.",
+    "empty": "Aucune note",
+    "drag": "Glisser pour réordonner les dossiers"
   }
 }

@@ -547,6 +547,47 @@
             opacity: 1 !important;
             pointer-events: auto !important;
         }
+
+        .kanban-scroll {
+            display: flex;
+            gap: 12px;
+            align-items: stretch;
+            overflow-x: auto;
+            padding: 16px;
+            height: 100%;
+        }
+        .kanban-column {
+            flex: 0 0 260px;
+            max-height: 100%;
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-primary);
+            border-radius: 8px;
+            min-height: 160px;
+        }
+        .kanban-column.drag-over {
+            border-color: var(--accent-primary);
+        }
+        .kanban-column-body {
+            overflow-y: auto;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-height: 80px;
+        }
+        .kanban-card {
+            background: var(--bg-primary);
+            border: 1px solid var(--border-primary);
+            border-radius: 6px;
+            padding: 8px;
+            cursor: grab;
+            text-align: left;
+        }
+        .kanban-card:active {
+            cursor: grabbing;
+        }
         
         /* Note delete button on hover */
         .note-item:hover .note-delete-btn {
@@ -995,23 +1036,43 @@
             align-items: center;
             justify-content: center;
         }
-        .homepage-list-delete {
-            opacity: 0;
-            pointer-events: none;
+        .homepage-list-delete,
+        .homepage-list-board {
             transition: opacity 0.2s;
-            color: var(--error);
             padding: 4px;
             border-radius: 4px;
             position: absolute;
-            right: 0.5rem;
             top: 50%;
             transform: translateY(-50%);
             background-color: var(--bg-secondary);
+        }
+        .homepage-list-delete {
+            opacity: 0;
+            pointer-events: none;
+            color: var(--error);
+            right: 0.5rem;
+        }
+        .homepage-list-board {
+            opacity: 1;
+            pointer-events: auto;
+            color: var(--accent-primary);
+            right: 2rem;
         }
         .homepage-list-row:hover .homepage-list-delete,
         .homepage-list-row:focus-within .homepage-list-delete {
             opacity: 1;
             pointer-events: auto;
+        }
+        .folder-board-btn {
+            width: 16px;
+            opacity: 1;
+            overflow: visible;
+            padding: 0;
+            flex-shrink: 0;
+            pointer-events: auto;
+            display: inline-flex;
+            align-items: center;
+            color: var(--accent-primary);
         }
     </style>
 </head>
@@ -1275,7 +1336,7 @@
                         <button 
                     class="icon-rail-btn"
                     :class="{'active': showGraph}"
-                    @click="showGraph = true; initGraph()"
+                    @click="openGraph()"
                     :title="t('graph.title')"
                     :aria-label="t('graph.title')"
                 >
@@ -2135,6 +2196,111 @@
                     ← Back
                 </button>
             </div>
+
+            <!-- Folder as a board. Columns are its subfolders. -->
+            <div
+                x-show="kanbanFolder && !currentNote && !currentMedia"
+                x-cloak
+                class="absolute inset-0 flex flex-col"
+                style="background-color: var(--bg-primary); z-index: 40;"
+            >
+                <div class="px-4 py-3 flex items-center gap-3" style="border-bottom: 1px solid var(--border-primary); background-color: var(--bg-secondary);">
+                    <button
+                        @click="closeKanban()"
+                        class="px-3 py-2 text-sm font-medium rounded-lg"
+                        style="background-color: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-primary);"
+                        x-text="t('kanban.close', {}, 'Close board')"
+                    ></button>
+                    <button
+                        @click="useKanbanAsFolder()"
+                        class="px-3 py-2 text-sm font-medium rounded-lg"
+                        style="background-color: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-primary);"
+                        x-text="t('kanban.use_as_folder', {}, 'Use as folder')"
+                    ></button>
+                    <h2 class="text-lg font-semibold truncate" style="color: var(--text-primary);" x-text="kanbanFolder"></h2>
+                    <button
+                        @click="createFolder(kanbanFolder)"
+                        class="ml-auto px-3 py-2 text-sm font-medium rounded-lg text-white"
+                        style="background-color: var(--accent-primary);"
+                        x-text="t('sidebar.new_folder')"
+                    ></button>
+                </div>
+                <div class="kanban-scroll custom-scrollbar">
+                    <template x-for="col in kanbanBoardColumns()" :key="col.path">
+                        <div
+                            class="kanban-column"
+                            :class="{ 'drag-over': kanbanDropTarget === col.path }"
+                            @dragover="kanbanDragOver(col.path, $event)"
+                            @dragleave="if (kanbanDropTarget === col.path) kanbanDropTarget = ''"
+                            @drop="kanbanColumnDrop(col.path, $event)"
+                        >
+                            <div class="flex items-center gap-1 px-2 py-2" style="border-bottom: 1px solid var(--border-primary);">
+                                <span
+                                    class="flex-1 truncate text-sm font-medium"
+                                    style="color: var(--text-primary);"
+                                    :style="col.pinned ? '' : 'cursor: grab;'"
+                                    :draggable="!col.pinned"
+                                    :title="col.pinned ? col.name : t('kanban.drag', {}, 'Drag to reorder folders')"
+                                    x-text="col.name"
+                                    @dragstart="if (!col.pinned) kanbanHeaderDragStart(col.name, $event)"
+                                    @dragend="kanbanDragEnd()"
+                                    @drop.stop="if (!col.pinned) kanbanHeaderDrop(col.name, $event)"
+                                ></span>
+                                <button
+                                    x-show="!col.pinned"
+                                    @click="renameFolder(col.path, col.name)"
+                                    class="px-1.5 py-0.5 text-xs rounded"
+                                    style="color: var(--text-secondary);"
+                                    :title="t('sidebar.rename_folder')"
+                                >✏️</button>
+                                <button
+                                    x-show="!col.pinned"
+                                    @click="deleteFolder(col.path, col.name)"
+                                    class="px-1 py-0.5 text-xs rounded"
+                                    style="color: var(--error);"
+                                    :title="t('sidebar.delete_folder')"
+                                >
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div class="kanban-column-body custom-scrollbar">
+                                <template x-for="card in kanbanNotes(col.path)" :key="card.path">
+                                    <button
+                                        type="button"
+                                        class="kanban-card"
+                                        draggable="true"
+                                        @click="openKanbanCard(card.path)"
+                                        @dragstart="kanbanCardDragStart(card.path, $event)"
+                                        @dragend="kanbanDragEnd()"
+                                    >
+                                        <span class="block text-sm font-medium truncate" style="color: var(--text-primary);" x-text="card.name"></span>
+                                        <span
+                                            x-show="card.tags && card.tags.length"
+                                            class="block text-xs truncate mt-1"
+                                            style="color: var(--text-tertiary);"
+                                            x-text="(card.tags || []).slice(0, 3).join(' · ')"
+                                        ></span>
+                                    </button>
+                                </template>
+                                <p
+                                    x-show="kanbanNotes(col.path).length === 0"
+                                    class="text-xs text-center py-2"
+                                    style="color: var(--text-tertiary);"
+                                    x-text="t('kanban.empty', {}, 'No notes')"
+                                ></p>
+                            </div>
+                            <button
+                                @click="createNote(col.path)"
+                                class="m-2 px-2 py-1 text-xs rounded"
+                                style="color: var(--accent-primary); background: transparent; border: 1px dashed var(--border-primary);"
+                                x-text="t('sidebar.new_note')"
+                            ></button>
+                        </div>
+                    </template>
+                </div>
+            </div>
             
             <template x-if="!currentNote && !currentMedia">
                 <!-- Notes Homepage -->
@@ -2280,6 +2446,22 @@
                                                     </svg>
                                                 </button>
                                             </div>
+                                            <button
+                                                type="button"
+                                                x-show="selectedHomepageFolder"
+                                                @click="openKanban(selectedHomepageFolder)"
+                                                class="px-3 py-2 text-sm font-medium rounded-lg inline-flex items-center gap-1.5"
+                                                style="color: var(--text-primary); border: 1px solid var(--border-primary); background-color: var(--bg-primary);"
+                                                onmouseover="this.style.backgroundColor='var(--bg-hover)'"
+                                                onmouseout="this.style.backgroundColor='var(--bg-primary)'"
+                                                :title="t('kanban.open', {}, 'Open as board')"
+                                                :aria-label="t('kanban.open', {}, 'Open as board')"
+                                            >
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4h6v16H9zM4 8h3v12H4zM17 8h3v12h-3z"></path>
+                                                </svg>
+                                                <span class="hidden sm:inline" x-text="t('kanban.open', {}, 'Open as board')"></span>
+                                            </button>
                                             <button 
                                                 @click="dropdownTargetFolder = selectedHomepageFolder; toggleNewDropdown($event)"
                                                 class="px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors"
@@ -2302,15 +2484,27 @@
                                     </svg>
                                     <h2 class="text-2xl font-bold mb-2" style="color: var(--text-primary);" x-text="selectedHomepageFolder ? t('homepage.folder_empty') : t('homepage.no_notes_title')"></h2>
                                     <p class="mb-6" style="color: var(--text-secondary);" x-text="selectedHomepageFolder ? t('homepage.get_started') : t('homepage.no_notes_desc')"></p>
-                                    <button 
-                                        @click="dropdownTargetFolder = selectedHomepageFolder; toggleNewDropdown($event)"
-                                        class="px-6 py-3 text-sm font-medium text-white rounded-lg transition-colors"
-                                        style="background-color: var(--accent-primary);"
-                                        onmouseover="this.style.backgroundColor='var(--accent-hover)'"
-                                        onmouseout="this.style.backgroundColor='var(--accent-primary)'"
-                                    >
-                                        <span x-text="t('sidebar.new_button')"></span>
-                                    </button>
+                                    <div class="flex items-center justify-center gap-3">
+                                        <button
+                                            x-show="selectedHomepageFolder"
+                                            @click="openKanban(selectedHomepageFolder)"
+                                            class="px-6 py-3 text-sm font-medium rounded-lg transition-colors"
+                                            style="color: var(--text-primary); border: 1px solid var(--border-primary); background-color: var(--bg-secondary);"
+                                            onmouseover="this.style.backgroundColor='var(--bg-hover)'"
+                                            onmouseout="this.style.backgroundColor='var(--bg-secondary)'"
+                                        >
+                                            <span x-text="t('kanban.open', {}, 'Open as board')"></span>
+                                        </button>
+                                        <button 
+                                            @click="dropdownTargetFolder = selectedHomepageFolder; toggleNewDropdown($event)"
+                                            class="px-6 py-3 text-sm font-medium text-white rounded-lg transition-colors"
+                                            style="background-color: var(--accent-primary);"
+                                            onmouseover="this.style.backgroundColor='var(--accent-hover)'"
+                                            onmouseout="this.style.backgroundColor='var(--accent-primary)'"
+                                        >
+                                            <span x-text="t('sidebar.new_button')"></span>
+                                        </button>
+                                    </div>
                                 </div>
                             </template>
                             
@@ -2328,9 +2522,23 @@
                                             @click="goToHomepageFolder(folder.path)"
                                             class="homepage-card p-2 sm:p-4 rounded-lg border-2 cursor-pointer transition-all hover:shadow-lg"
                                             style="background-color: var(--bg-secondary); border-color: var(--accent-primary); display: flex; flex-direction: column; border-width: 2px; position: relative;"
-                                            onmouseover="this.style.borderColor='var(--accent-hover)'; this.style.transform='translateY(-2px)'; this.querySelector('.card-delete-btn').style.opacity='1';"
-                                            onmouseout="this.style.borderColor='var(--accent-primary)'; this.style.transform='translateY(0)'; this.querySelector('.card-delete-btn').style.opacity='0';"
+                                            onmouseover="this.style.borderColor='var(--accent-hover)'; this.style.transform='translateY(-2px)'; const del = this.querySelector('.card-delete-btn'); if (del) del.style.opacity = '1';"
+                                            onmouseout="this.style.borderColor='var(--accent-primary)'; this.style.transform='translateY(0)'; const del = this.querySelector('.card-delete-btn'); if (del) del.style.opacity = '0';"
                                         >
+                                            <!-- Board icon stays visible when this folder is a board. Delete stays on hover. -->
+                                            <button
+                                                x-show="isKanbanBoard(folder.path)"
+                                                @click.stop="openKanban(folder.path)"
+                                                class="card-board-btn"
+                                                style="position: absolute; top: 8px; right: 32px; opacity: 1; color: var(--accent-primary); padding: 4px; border-radius: 4px; background-color: var(--bg-secondary);"
+                                                onmouseover="this.style.backgroundColor='var(--bg-hover)'"
+                                                onmouseout="this.style.backgroundColor='var(--bg-secondary)'"
+                                                :title="t('kanban.open', {}, 'Open as board')"
+                                            >
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4h6v16H9zM4 8h3v12H4zM17 8h3v12h-3z"></path>
+                                                </svg>
+                                            </button>
                                             <!-- Delete Button -->
                                             <button 
                                                 @click.stop="deleteFolder(folder.path, folder.name)"
@@ -2346,7 +2554,7 @@
                                             </button>
                                             
                                             <!-- Folder Icon -->
-                                            <div class="mb-1 sm:mb-2 flex items-center gap-1 sm:gap-2">
+                                            <div class="mb-1 sm:mb-2 flex items-center gap-1 sm:gap-2" :style="isKanbanBoard(folder.path) ? 'padding-right: 2.5rem' : ''">
                                                 <svg class="w-5 h-5 sm:w-6 sm:h-6 flex-shrink-0" style="color: var(--accent-primary);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
                                                 </svg>
@@ -2406,6 +2614,7 @@
                                         <div
                                             @click="goToHomepageFolder(folder.path)"
                                             class="homepage-list-row"
+                                            :style="isKanbanBoard(folder.path) ? 'padding-right: 3.75rem' : ''"
                                         >
                                             <span class="homepage-list-icon" aria-hidden="true">
                                                 <svg class="w-4 h-4" style="color: var(--accent-primary);" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2414,6 +2623,16 @@
                                             </span>
                                             <span class="font-medium text-sm truncate flex-1 min-w-0" x-text="folder.name"></span>
                                             <span class="text-xs flex-shrink-0" style="color: var(--text-tertiary);" x-text="folder.noteCount + ' ' + (folder.noteCount === 1 ? t('homepage.note_singular') : t('homepage.note_plural'))"></span>
+                                            <button
+                                                x-show="isKanbanBoard(folder.path)"
+                                                @click.stop="openKanban(folder.path)"
+                                                class="homepage-list-board"
+                                                :title="t('kanban.open', {}, 'Open as board')"
+                                            >
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4h6v16H9zM4 8h3v12H4zM17 8h3v12h-3z"></path>
+                                                </svg>
+                                            </button>
                                             <button
                                                 @click.stop="deleteFolder(folder.path, folder.name)"
                                                 class="homepage-list-delete hidden sm:block"
@@ -2483,6 +2702,13 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
                                 </svg>
                             </button>
+                            <button
+                                x-show="kanbanFolder && currentNote"
+                                @click="backToKanban()"
+                                class="px-2 py-1 text-sm rounded-lg"
+                                style="color: var(--text-primary); border: 1px solid var(--border-primary); background-color: var(--bg-primary);"
+                                x-text="t('kanban.back', {}, 'Board')"
+                            ></button>
                             <input 
                                 type="text" 
                                 :value="currentNote ? currentNoteName : (currentMedia ? currentMedia.split('/').pop() : '')"
@@ -3918,7 +4144,7 @@
         <button 
             class="mobile-bottom-tab"
             :class="{'active': showGraph && !mobileSidebarOpen}"
-            @click="showGraph = true; initGraph(); mobileSidebarOpen = false;"
+            @click="openGraph(); mobileSidebarOpen = false;"
             :aria-label="t('graph.title')"
         >
             <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
