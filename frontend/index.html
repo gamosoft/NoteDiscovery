@@ -2433,21 +2433,6 @@
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    x-show="selectedHomepageFolder"
-                                                    @click="openKanban(selectedHomepageFolder)"
-                                                    class="p-1.5 rounded transition"
-                                                    style="color: var(--text-secondary);"
-                                                    @mouseenter="$el.style.backgroundColor = 'var(--bg-secondary)'"
-                                                    @mouseleave="$el.style.backgroundColor = 'transparent'"
-                                                    :title="t('kanban.open', {}, 'Open as board')"
-                                                    :aria-label="t('kanban.open', {}, 'Open as board')"
-                                                >
-                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4h6v16H9zM4 8h3v12H4zM17 8h3v12h-3z"></path>
-                                                    </svg>
-                                                </button>
-                                                <button
-                                                    type="button"
                                                     @click="setHomepageView('list')"
                                                     class="p-1.5 rounded transition"
                                                     :style="homepageView === 'list' ? 'background-color: var(--accent-primary); color: white;' : 'color: var(--text-secondary);'"
@@ -2461,6 +2446,22 @@
                                                     </svg>
                                                 </button>
                                             </div>
+                                            <button
+                                                type="button"
+                                                x-show="selectedHomepageFolder"
+                                                @click="openKanban(selectedHomepageFolder)"
+                                                class="px-3 py-2 text-sm font-medium rounded-lg inline-flex items-center gap-1.5"
+                                                style="color: var(--text-primary); border: 1px solid var(--border-primary); background-color: var(--bg-primary);"
+                                                onmouseover="this.style.backgroundColor='var(--bg-hover)'"
+                                                onmouseout="this.style.backgroundColor='var(--bg-primary)'"
+                                                :title="t('kanban.open', {}, 'Open as board')"
+                                                :aria-label="t('kanban.open', {}, 'Open as board')"
+                                            >
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4h6v16H9zM4 8h3v12H4zM17 8h3v12h-3z"></path>
+                                                </svg>
+                                                <span class="hidden sm:inline" x-text="t('kanban.open', {}, 'Open as board')"></span>
+                                            </button>
                                             <button 
                                                 @click="dropdownTargetFolder = selectedHomepageFolder; toggleNewDropdown($event)"
                                                 class="px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors"
