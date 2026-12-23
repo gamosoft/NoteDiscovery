@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Outline",
+    "insert_contents": "Insert contents",
+    "contents": "Contents",
     "no_headings": "No headings found",
     "hint": "Add headings using # syntax"
   },

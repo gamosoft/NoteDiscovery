@@ -86,6 +86,7 @@ For file naming, API notes, and more: **[DRAWING.md](DRAWING.md)**
 
 ### Outline Panel
 - **Table of Contents** - View all headings (H1-H6) in sidebar
+- **Insert contents** - In Edit or Split view, insert a nested Markdown list of heading links at the cursor line. In code or quotes, the list goes before the block or at the start of the note body. The list stays editable and does not update automatically.
 - **Click to navigate** - Jump to any heading in edit or preview mode
 - **Real-time updates** - Outline updates as you type
 - **Hierarchical view** - Indentation shows heading structure

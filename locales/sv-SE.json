@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Disposition",
+    "insert_contents": "Infoga innehållsförteckning",
+    "contents": "Innehåll",
     "no_headings": "Inga rubriker hittades",
     "hint": "Börja en rad med # för att lägga till en rubrik"
   },

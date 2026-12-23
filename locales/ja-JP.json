@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "アウトライン",
+    "insert_contents": "目次を挿入",
+    "contents": "目次",
     "no_headings": "見出しが見つかりません",
     "hint": "# 記法で見出しを追加"
   },

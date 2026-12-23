@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Plan",
+    "insert_contents": "Insérer le sommaire",
+    "contents": "Sommaire",
     "no_headings": "Aucun titre trouvé",
     "hint": "Ajoutez des titres avec la syntaxe #"
   },
