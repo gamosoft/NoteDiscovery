@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Esquema",
+    "insert_contents": "Insertar índice",
+    "contents": "Índice",
     "no_headings": "No se encontraron encabezados",
     "hint": "Añade encabezados usando sintaxis #"
   },

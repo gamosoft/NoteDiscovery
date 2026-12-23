@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Fejlécek",
+    "insert_contents": "Tartalomjegyzék beszúrása",
+    "contents": "Tartalomjegyzék",
     "no_headings": "Nincsenek fejlécek",
     "hint": "Fejléc hozzáadása a következővel: # "
   },

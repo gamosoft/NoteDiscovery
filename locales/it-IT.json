@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Indice",
+    "insert_contents": "Inserisci indice",
+    "contents": "Indice",
     "no_headings": "Nessun titolo trovato",
     "hint": "Aggiungi titoli usando la sintassi #"
   },

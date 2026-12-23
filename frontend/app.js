@@ -2218,67 +2218,67 @@ function noteApp() {
         // Outline (TOC) Methods
         // ========================================================================
         
-        // Extract headings from markdown content for the outline
         extractOutline(content) {
-            if (!content) {
-                this.outline = [];
-                this.backlinks = [];
-                return;
-            }
-            
+            this.outline = this._scanOutline(content || '').headings;
+        },
+
+        // Reuse the same frontmatter and fence boundaries when inserting a contents block.
+        _scanOutline(content, cursor = 0) {
             const headings = [];
             const lines = content.split('\n');
-            const slugCounts = {}; // Track duplicate slugs
-            
-            // Skip frontmatter and code blocks
-            let inFrontmatter = false;
-            let inCodeBlock = false;
-            
+            const slugCounts = new Map();
+            const bodyStart = content.length - this._bodyWithoutFrontmatter(content).length;
+            let insertAt = bodyStart;
+            let offset = 0;
+            let fence = null;
+
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
-                
-                // Handle frontmatter
-                if (i === 0 && line.trim() === '---') {
-                    inFrontmatter = true;
+                const start = offset;
+                offset += line.length + 1;
+                if (start < bodyStart) continue;
+
+                if (fence) {
+                    if (fence.test(line)) fence = null;
                     continue;
                 }
-                if (inFrontmatter) {
-                    if (line.trim() === '---') {
-                        inFrontmatter = false;
-                    }
+
+                // An unindented list would split a quoted or indented example.
+                if (/^(?: {4}| {0,3}[\t>])/.test(line)) {
+                    if (start <= cursor && cursor < offset) insertAt = bodyStart;
                     continue;
                 }
-                
-                // Handle fenced code blocks (``` or ~~~)
-                if (line.trim().startsWith('```') || line.trim().startsWith('~~~')) {
-                    inCodeBlock = !inCodeBlock;
+
+                // If the cursor is in a code block, insert before the opening fence.
+                if (start <= cursor) insertAt = start;
+                const opener = line.match(/^ {0,3}(`{3,}|~{3,})/);
+                if (opener) {
+                    fence = new RegExp('^ {0,3}' + opener[1][0] + '{' + opener[1].length + ',}\\s*$');
                     continue;
                 }
-                if (inCodeBlock) {
-                    continue;
-                }
-                
-                // Match heading lines (# to ######)
+
+                // Do not split a heading or a paragraph when the cursor is mid-line.
+                if (cursor === start + line.length) insertAt = cursor;
                 const match = line.match(/^(#{1,6})\s+(.+)$/);
                 if (match) {
                     const level = match[1].length;
                     const text = match[2].trim();
-                    
-                    // Generate slug (GitHub-style)
-                    let slug = text
-                        .toLowerCase()
-                        .replace(/[^\w\s-]/g, '') // Remove special chars
-                        .replace(/\s+/g, '-')     // Spaces to dashes
-                        .replace(/-+/g, '-');     // Multiple dashes to single
-                    
-                    // Handle duplicate slugs
-                    if (slugCounts[slug] !== undefined) {
-                        slugCounts[slug]++;
-                        slug = `${slug}-${slugCounts[slug]}`;
-                    } else {
-                        slugCounts[slug] = 0;
-                    }
-                    
+                    if (!text) continue;
+
+                    // Keep existing ASCII anchors. A heading like "中文" also needs a target.
+                    const ascii = text.toLowerCase()
+                        .replace(/[^\w\s-]/g, '')
+                        .replace(/\s+/g, '-')
+                        .replace(/-+/g, '-');
+                    const base = ascii || text.replace(/[^\p{L}\p{N}]/gu, '') || '…';
+
+                    // Keep fragments unique even for "Topic", "Topic", "Topic-1".
+                    let slug = base;
+                    let suffix = slugCounts.get(base) || 0;
+                    while (slugCounts.has(slug)) slug = `${base}-${++suffix}`;
+                    slugCounts.set(base, suffix);
+                    slugCounts.set(slug, 0);
+
                     headings.push({
                         level,
                         text,
@@ -2288,28 +2288,88 @@ function noteApp() {
                 }
             }
             
-            this.outline = headings;
+            return { headings, insertAt };
         },
         
+        // Use the visible heading text for link labels and for previews without source-line annotations.
+        _outlineLabel(text) {
+            if (!/[`*_~[<&\\]/.test(text)) return text;
+            const html = marked.parseInline(text);
+            const fragment = DOMPurify.sanitize(html, { ALLOWED_TAGS: [], RETURN_DOM_FRAGMENT: true });
+            return fragment.textContent.trim() || text;
+        },
+
+        get canInsertContents() {
+            return this.currentNote && !this.currentMedia && !this.showGraph &&
+                this.viewMode !== 'preview' && this.outline.length > 0;
+        },
+
+        insertContents() {
+            const editor = document.getElementById('note-editor');
+            if (!this.canInsertContents || !editor || editor.readOnly || editor.disabled) return;
+
+            const source = this.noteContent;
+            const { headings, insertAt } = this._scanOutline(source, editor.selectionStart);
+            if (!headings.length) return;
+
+            // Keep the title out of the outline so it cannot change existing anchors.
+            const title = this.t('outline.contents', {}, 'Contents');
+            const parents = [];
+            const links = headings.map(({ level, text, slug }) => {
+                while (parents.length && parents[parents.length - 1] >= level) parents.pop();
+                const indent = '    '.repeat(parents.length);
+                parents.push(level);
+                // Keep Markdown punctuation in the label from closing the link or adding nested markup.
+                const label = this._outlineLabel(text).replace(/[\r\n&<>\\[\]`*~]/g, ch => `&#${ch.charCodeAt(0)};`);
+                return `${indent}- [${label}](#${slug})`;
+            });
+
+            const before = source.slice(0, insertAt);
+            const after = source.slice(insertAt);
+            const prefix = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+            const suffix = after.startsWith('\n') ? '\n' : '\n\n';
+            // A blank line alone lets Markdown absorb indented code or another list into the last item.
+            const nextLine = after.match(/^[ \t]*\S.*/m)?.[0] || '';
+            const separator = /^(?: {2}| ?\t| ?-(?:[ \t]|$))/.test(nextLine) ? '\n\n<!-- -->' : '';
+            const block = prefix + '**' + title + '**\n\n' + links.join('\n') + separator + suffix;
+
+            this.flushHistory();
+            this.noteContent = before + block + after;
+            this.mobileSidebarOpen = false;
+            this.autoSave();
+            this.$nextTick(() => {
+                const cursor = insertAt + block.length;
+                editor.setSelectionRange(cursor, cursor);
+                editor.focus();
+                this.flushHistory();
+            });
+        },
+
         // Scroll to a heading in the editor or preview
         scrollToHeading(heading) {
             if (this.viewMode === 'preview' || this.viewMode === 'split') {
                 // In preview/split mode, scroll the preview pane
                 const preview = document.querySelector('.markdown-preview');
                 if (preview) {
-                    // Find the heading element by text content (more reliable than ID)
-                    const headingElements = preview.querySelectorAll('h1, h2, h3, h4, h5, h6');
-                    for (const el of headingElements) {
-                        if (el.textContent.trim() === heading.text) {
-                            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                            // Add a brief highlight effect
-                            el.style.transition = 'background-color 0.3s';
-                            el.style.backgroundColor = 'var(--accent-light)';
-                            setTimeout(() => {
-                                el.style.backgroundColor = '';
-                            }, 1000);
-                            return;
-                        }
+                    // Source lines distinguish repeated headings and headings with inline markup.
+                    let el = preview.querySelector(`h${heading.level}[data-source-line="${heading.line - 1}"]`);
+                    if (!el) {
+                        const label = this._outlineLabel(heading.text);
+                        const index = this.outline.filter(h =>
+                            h.line < heading.line && h.level === heading.level && this._outlineLabel(h.text) === label
+                        ).length;
+                        el = Array.from(preview.querySelectorAll(`h${heading.level}`))
+                            .filter(node => node.textContent.trim() === label)[index];
+                    }
+                    if (el) {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        // Add a brief highlight effect
+                        el.style.transition = 'background-color 0.3s';
+                        el.style.backgroundColor = 'var(--accent-light)';
+                        setTimeout(() => {
+                            el.style.backgroundColor = '';
+                        }, 1000);
+                        return;
                     }
                 }
             }
@@ -4819,7 +4879,8 @@ function noteApp() {
                 .replace(/-+/g, '-');
             
             // Find matching heading in outline
-            const heading = this.outline.find(h => h.slug === targetSlug);
+            const heading = this.outline.find(h => h.slug === anchor)
+                || this.outline.find(h => h.slug === targetSlug);
             
             if (heading) {
                 this.scrollToHeading(heading);
@@ -5949,6 +6010,7 @@ function noteApp() {
             // Apply previous state
             this.isUndoRedo = true;
             this.noteContent = previousState.content;
+            this.extractOutline(this.noteContent);
             
             // Recalculate stats with new content
             if (this.statsPluginEnabled) {
@@ -5989,6 +6051,7 @@ function noteApp() {
             // Apply next state
             this.isUndoRedo = true;
             this.noteContent = nextState.content;
+            this.extractOutline(this.noteContent);
             
             // Recalculate stats with new content
             if (this.statsPluginEnabled) {
