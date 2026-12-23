@@ -2291,6 +2291,14 @@ function noteApp() {
             return { headings, insertAt };
         },
         
+        // Use the visible heading text for link labels and for previews without source-line annotations.
+        _outlineLabel(text) {
+            if (!/[`*_~[<&\\]/.test(text)) return text;
+            const html = marked.parseInline(text);
+            const fragment = DOMPurify.sanitize(html, { ALLOWED_TAGS: [], RETURN_DOM_FRAGMENT: true });
+            return fragment.textContent.trim() || text;
+        },
+
         get canInsertContents() {
             return this.currentNote && !this.currentMedia && !this.showGraph &&
                 this.viewMode !== 'preview' && this.outline.length > 0;
@@ -2311,8 +2319,8 @@ function noteApp() {
                 while (parents.length && parents[parents.length - 1] >= level) parents.pop();
                 const indent = '    '.repeat(parents.length);
                 parents.push(level);
-                // Brackets in a heading must not close the link or create a nested link.
-                const label = text.replace(/[&<>\\\[\]]/g, ch => `&#${ch.charCodeAt(0)};`);
+                // Keep Markdown punctuation in the label from closing the link or adding nested markup.
+                const label = this._outlineLabel(text).replace(/[\r\n&<>\\[\]`*~]/g, ch => `&#${ch.charCodeAt(0)};`);
                 return `${indent}- [${label}](#${slug})`;
             });
 
@@ -2320,7 +2328,10 @@ function noteApp() {
             const after = source.slice(insertAt);
             const prefix = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
             const suffix = after.startsWith('\n') ? '\n' : '\n\n';
-            const block = prefix + '**' + title + '**\n\n' + links.join('\n') + suffix;
+            // A blank line alone lets Markdown absorb indented code or another list into the last item.
+            const nextLine = after.match(/^[ \t]*\S.*/m)?.[0] || '';
+            const separator = /^(?: {2}| ?\t| ?-(?:[ \t]|$))/.test(nextLine) ? '\n\n<!-- -->' : '';
+            const block = prefix + '**' + title + '**\n\n' + links.join('\n') + separator + suffix;
 
             this.flushHistory();
             this.noteContent = before + block + after;
@@ -2343,11 +2354,12 @@ function noteApp() {
                     // Source lines distinguish repeated headings and headings with inline markup.
                     let el = preview.querySelector(`h${heading.level}[data-source-line="${heading.line - 1}"]`);
                     if (!el) {
+                        const label = this._outlineLabel(heading.text);
                         const index = this.outline.filter(h =>
-                            h.line < heading.line && h.level === heading.level && h.text === heading.text
+                            h.line < heading.line && h.level === heading.level && this._outlineLabel(h.text) === label
                         ).length;
                         el = Array.from(preview.querySelectorAll(`h${heading.level}`))
-                            .filter(node => node.textContent.trim() === heading.text)[index];
+                            .filter(node => node.textContent.trim() === label)[index];
                     }
                     if (el) {
                         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
