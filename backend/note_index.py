@@ -196,6 +196,7 @@ class NoteIndex:
 
             t0 = time.perf_counter()
 
+            old_notes = self._notes
             self._notes = {n.path: n for n in notes_meta}
             self._folders = set(folders)
             self._raw_links = {k: v for k, v in sources_raw.items()}
@@ -203,7 +204,16 @@ class NoteIndex:
             self._rebuild_tags_unlocked()
             self._rebuild_links_unlocked()
             if self._search_built:
-                self._prune_search_unlocked()
+                if any(
+                    n.type == "note"
+                    and (n.path not in old_notes or old_notes[n.path].mtime != n.mtime)
+                    for n in notes_meta
+                ):
+                    # Notes added or edited outside the app have no up-to-date
+                    # terms, so let the next search build the index again.
+                    self._search_built = False
+                else:
+                    self._prune_search_unlocked()
 
             self._raw_fingerprint = new_fp
             self._built = True
