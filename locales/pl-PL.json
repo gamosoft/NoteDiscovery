@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Spis treści",
+    "insert_contents": "Wstaw spis treści",
+    "contents": "Spis treści",
     "no_headings": "Nie znaleziono nagłówków",
     "hint": "Dodaj nagłówki, używając składni #"
   },

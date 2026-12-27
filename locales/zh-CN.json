@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "大纲",
+    "insert_contents": "插入目录",
+    "contents": "目录",
     "no_headings": "未找到标题",
     "hint": "使用 # 语法添加标题"
   },

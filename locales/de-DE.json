@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Gliederung",
+    "insert_contents": "Inhaltsverzeichnis einfügen",
+    "contents": "Inhaltsverzeichnis",
     "no_headings": "Keine Überschriften gefunden",
     "hint": "Überschriften mit # hinzufügen"
   },

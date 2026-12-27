@@ -185,6 +185,8 @@
   },
   "outline": {
     "title": "Oris",
+    "insert_contents": "Vstavi kazalo vsebine",
+    "contents": "Kazalo vsebine",
     "no_headings": "Ni najdenih naslovov",
     "hint": "Dodajte naslove s sintakso #"
   },

@@ -1748,6 +1748,19 @@
                         <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--bg-tertiary); color: var(--text-tertiary);" x-text="outline.length"></span>
                     </div>
                     
+                    <button
+                        type="button"
+                        x-show="canInsertContents"
+                        @click="insertContents()"
+                        class="hover-accent flex-shrink-0 flex items-center gap-2 px-3 py-2 text-xs font-medium text-left border-b"
+                        style="color: var(--accent-primary); border-color: var(--border-primary);"
+                    >
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M4 5h16M4 11h9M4 17h5M17 13v8m-4-4h8"/>
+                        </svg>
+                        <span x-text="t('outline.insert_contents', {}, 'Insert contents')"></span>
+                    </button>
+
                     <!-- Scrollable content: Outline items -->
                     <div class="flex-1 overflow-y-auto custom-scrollbar">
                         <!-- Outline items -->
