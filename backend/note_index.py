@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import posixpath
 import re
 import threading
 import time
@@ -853,34 +854,34 @@ class _Resolver:
         if not link_path:
             return None
         link_path = urllib.parse.unquote(link_path)
-        if link_path.startswith("./"):
-            link_path = link_path[2:]
-        link_path_with_md = link_path if link_path.endswith(".md") else link_path + ".md"
 
-        if source_folder and not link_path.startswith("/"):
-            relative_path = f"{source_folder}/{link_path}"
-            relative_path_with_md = f"{source_folder}/{link_path_with_md}"
-            relative_path_lower = relative_path.lower()
-            relative_path_with_md_lower = relative_path_with_md.lower()
-            if relative_path in self.note_paths:
-                return relative_path if relative_path.endswith(".md") else relative_path + ".md"
-            if relative_path_with_md in self.note_paths:
-                return relative_path_with_md
-            if relative_path_lower in self.note_paths_lower:
-                return self.note_paths_lower[relative_path_lower]
-            if relative_path_with_md_lower in self.note_paths_lower:
-                return self.note_paths_lower[relative_path_with_md_lower]
+        # A path from the vault root, e.g. /projects/2027/Plan.md
+        if link_path.startswith("/"):
+            return self._find_note(posixpath.normpath(link_path.lstrip("/")))
 
-        link_path_lower = link_path.lower()
-        link_path_with_md_lower = link_path_with_md.lower()
-        if link_path in self.note_paths:
-            return link_path if link_path.endswith(".md") else link_path + ".md"
-        if link_path_with_md in self.note_paths:
-            return link_path_with_md
-        if link_path_lower in self.note_paths_lower:
-            return self.note_paths_lower[link_path_lower]
-        if link_path_with_md_lower in self.note_paths_lower:
-            return self.note_paths_lower[link_path_with_md_lower]
+        # A path relative to the source note's folder, e.g. ../Budget.md
+        if source_folder:
+            relative_path = posixpath.normpath(posixpath.join(source_folder, link_path))
+            found = self._find_note(relative_path)
+            if found:
+                return found
+
+        return self._find_note(posixpath.normpath(link_path))
+
+    def _find_note(self, note_path: str) -> Optional[str]:
+        if not note_path or note_path == "." or note_path == ".." or note_path.startswith("../"):
+            return None
+        note_path_lower = note_path.lower()
+        note_path_with_md = note_path if note_path.endswith(".md") else note_path + ".md"
+        note_path_with_md_lower = note_path_with_md.lower()
+        if note_path in self.note_paths:
+            return note_path if note_path.endswith(".md") else note_path + ".md"
+        if note_path_with_md in self.note_paths:
+            return note_path_with_md
+        if note_path_lower in self.note_paths_lower:
+            return self.note_paths_lower[note_path_lower]
+        if note_path_with_md_lower in self.note_paths_lower:
+            return self.note_paths_lower[note_path_with_md_lower]
         return None
 
 
