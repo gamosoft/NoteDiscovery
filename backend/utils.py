@@ -1215,95 +1215,43 @@ def parse_frontmatter(content: str) -> Optional[Dict[str, Any]]:
     return parsed
 
 
-def _unquote_tag(tag: str) -> str:
-    """Drop the YAML quotes around a tag value: "2026" and '2026' are the tag 2026."""
-    if len(tag) >= 2 and tag[0] == tag[-1] and tag[0] in ('"', "'"):
-        return tag[1:-1].strip()
-    return tag
-
-
 def parse_tags(content: str) -> List[str]:
     """
     Extract tags from YAML frontmatter in markdown content.
-    
-    Supported formats:
-    ---
-    tags: [python, tutorial, backend]
-    ---
-    
-    or
-    
-    ---
-    tags:
-      - python
-      - tutorial
-      - backend
-    ---
-    
+
+    Uses the same YAML-based parser as the note's frontmatter so inline lists,
+    block lists, comments, and multi-line flow lists stay in sync with the API.
+
     Args:
         content: Markdown content with optional YAML frontmatter
-        
+
     Returns:
         List of tag strings (lowercase, no duplicates)
     """
-    tags = []
-    
-    # Check if content starts with frontmatter
-    if not content.strip().startswith('---'):
-        return tags
-    
     try:
-        # Extract frontmatter (between first two --- markers)
-        lines = content.split('\n')
-        if lines[0].strip() != '---':
-            return tags
-        
-        # Find closing ---
-        end_idx = None
-        for i in range(1, len(lines)):
-            if lines[i].strip() == '---':
-                end_idx = i
-                break
-        
-        if end_idx is None:
-            return tags
-        
-        frontmatter_lines = lines[1:end_idx]
-        
-        # Parse tags field
-        in_tags_list = False
-        for line in frontmatter_lines:
-            stripped = line.strip()
-            
-            # Check for inline array format: tags: [tag1, tag2, tag3]
-            if stripped.startswith('tags:'):
-                rest = stripped[5:].strip()
-                if rest.startswith('[') and rest.endswith(']'):
-                    # Parse inline array
-                    tags_str = rest[1:-1]  # Remove [ and ]
-                    raw_tags = [_unquote_tag(t.strip()) for t in tags_str.split(',')]
-                    tags.extend([t.lower() for t in raw_tags if t])
-                    break
-                elif rest:
-                    # Single tag without brackets
-                    tags.append(_unquote_tag(rest).lower())
-                    break
-                else:
-                    # Multi-line list format
-                    in_tags_list = True
-            elif in_tags_list:
-                if stripped.startswith('-'):
-                    # List item
-                    tag = _unquote_tag(stripped[1:].strip())
-                    if tag:
-                        tags.append(tag.lower())
-                elif stripped and not stripped.startswith('#'):
-                    # End of tags list
-                    break
-        
+        frontmatter = parse_frontmatter(content)
+        if not frontmatter:
+            return []
+
+        raw_tags = frontmatter.get('tags')
+        if raw_tags is None:
+            return []
+        if isinstance(raw_tags, str):
+            raw_tags = [raw_tags]
+        if not isinstance(raw_tags, list):
+            return []
+
+        tags = []
+        for raw_tag in raw_tags:
+            if raw_tag is None or isinstance(raw_tag, (dict, list)):
+                continue
+            tag = str(raw_tag).strip().lower()
+            if tag:
+                tags.append(tag)
+
         # Remove duplicates and return
-        return sorted(list(set(tags)))
-        
+        return sorted(set(tags))
+
     except Exception as e:
         logger.error("Error parsing tags: %s", e)
         return []
