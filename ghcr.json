@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "label": "ghcr pulls",
-  "message": "671K",
+  "message": "674K",
   "color": "blue",
   "cacheSeconds": 3600,
-  "raw_downloads": 671225
+  "raw_downloads": 674460
 }
