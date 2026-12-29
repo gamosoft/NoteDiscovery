@@ -1786,6 +1786,9 @@ async def create_or_update_note(request: Request, note_path: str, content: dict)
         # Check if this is a new note (doesn't exist yet)
         existing_content = get_note_content(config['storage']['notes_dir'], note_path)
         is_new_note = existing_content is None
+        update_only = request.headers.get('if-match', '').strip() == '*'
+        if update_only and is_new_note:
+            raise HTTPException(status_code=412, detail="Note no longer exists")
 
         # Optional optimistic concurrency check. A client that sends base_hash (the
         # fingerprint it loaded or last saved) gets a 409 instead of overwriting a
@@ -1811,11 +1814,16 @@ async def create_or_update_note(request: Request, note_path: str, content: dict)
         # Run on_note_save hook (can transform content, e.g., encrypt)
         transformed_content = plugin_manager.dispatch('on_note_save', note_path=note_path, content=note_content)
         
-        success = save_note(config['storage']['notes_dir'], note_path, transformed_content)
-        
+        try:
+            success = save_note(config['storage']['notes_dir'], note_path, transformed_content, update_only=update_only)
+        except FileNotFoundError:
+            if update_only:
+                raise HTTPException(status_code=412, detail="Note no longer exists")
+            raise
+
         if not success:
             raise HTTPException(status_code=500, detail="Failed to save note")
-        
+
         return {
             "success": True,
             "path": note_path,
