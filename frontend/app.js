@@ -342,6 +342,7 @@ function noteApp() {
         _noteSave: null,           // Shared by autosave, manual save and navigation
         _saveQueued: false,        // Another write is needed, including after a failed save
         _navigationId: 0,          // Only the latest selection may replace the editor
+        _historyIndex: 0,          // Last browser entry accepted by the editor
         _saveConflictOpen: false,  // The "changed elsewhere" prompt is showing; saves wait
         linkCopied: false,
         zenMode: false,
@@ -815,22 +816,41 @@ function noteApp() {
             this.loadLocalSettings();
             
             // Parse URL and load specific note if provided
+            this._historyIndex = window.history.state?.historyIndex ?? 0;
             this.loadItemFromURL();
             
             // Set initial homepage state ONLY if we're actually on the homepage
             if (window.location.pathname === '/') {
-                window.history.replaceState({ homepageFolder: '' }, '', '/');
+                this._setHistory({ homepageFolder: '' }, '/', true);
                 document.title = this.appName;
             }
             
             // Listen for browser back/forward navigation
-            window.addEventListener('popstate', async (e) => {
-                if (e.state && e.state.notePath) {
-                    // Navigating to a note
-                    const searchQuery = e.state.searchQuery || '';
-                    this.loadNote(e.state.notePath, false, searchQuery); // false = don't update history
-                    
-                    // Update search box and trigger search if needed
+            window.addEventListener('popstate', async ({ state }) => {
+                const navigation = ++this._navigationId;
+                const index = state?.historyIndex ?? 0;
+                // Returning after a blocked traversal must not retry the failed
+                // write or reload the note over the draft.
+                if (index === this._historyIndex) return;
+
+                const searchQuery = state?.searchQuery || '';
+                let accepted;
+                if (state?.notePath) {
+                    accepted = await this.loadNote(state.notePath, false, searchQuery, navigation);
+                } else if (state?.mediaPath) {
+                    accepted = await this.viewMedia(state.mediaPath, null, false, navigation);
+                } else {
+                    accepted = await this._flushPendingSave(navigation);
+                }
+                if (navigation !== this._navigationId) return;
+                if (!accepted) {
+                    // The browser already moved. Keep both entries for a retry.
+                    window.history.go(this._historyIndex - index);
+                    return;
+                }
+                this._historyIndex = index;
+
+                if (state?.notePath) {
                     if (searchQuery) {
                         this.searchQuery = searchQuery;
                         this.searchNotes();
@@ -839,12 +859,9 @@ function noteApp() {
                         this.searchResults = [];
                         this.clearSearchHighlights();
                     }
-                } else if (e.state && e.state.mediaPath) {
-                    // Navigating to a media file
-                    this.viewMedia(e.state.mediaPath, null, false);
-                } else {
+                } else if (!state?.mediaPath) {
                     // Navigating back to homepage
-                    if (!await this._flushPendingSave(++this._navigationId)) return;
+                    this.closeMediaViewer();
                     this.currentNote = '';
                     this.noteContent = '';
                     this.currentNoteName = '';
@@ -854,12 +871,7 @@ function noteApp() {
                     document.title = this.appName;
                     
                     // Restore homepage folder state if it was saved
-                    if (e.state && e.state.homepageFolder !== undefined) {
-                        this.selectedHomepageFolder = e.state.homepageFolder || '';
-                    } else {
-                        // No folder state in history, go to root
-                        this.selectedHomepageFolder = '';
-                    }
+                    this.selectedHomepageFolder = state?.homepageFolder || '';
                     
                     // Invalidate cache to force recalculation
                     this._homepageCache = {
@@ -3588,8 +3600,8 @@ function noteApp() {
         },
         
         // View a media file (image, audio, video, PDF) in the main pane
-        async viewMedia(mediaPath, mediaType = null, updateHistory = true) {
-            if (!await this._flushPendingSave(++this._navigationId)) return;
+        async viewMedia(mediaPath, mediaType = null, updateHistory = true, navigation = ++this._navigationId) {
+            if (!await this._flushPendingSave(navigation)) return false;
             if (this.currentMediaType === 'drawing') {
                 this._drawingDisconnectResizeObserver();
                 this._drawingCancelAutosave();
@@ -3618,11 +3630,7 @@ function noteApp() {
             if (updateHistory) {
                 // Encode each path segment to handle special characters
                 const encodedPath = mediaPath.split('/').map(segment => encodeURIComponent(segment)).join('/');
-                window.history.pushState(
-                    { mediaPath: mediaPath },
-                    '',
-                    `/${encodedPath}`
-                );
+                this._setHistory({ mediaPath }, `/${encodedPath}`);
             }
             
             // Drawing: Alpine x-init on the canvas runs only on first mount; switching from one drawing
@@ -3632,6 +3640,7 @@ function noteApp() {
                     this.initDrawingViewer();
                 });
             }
+            return true;
         },
         
         // Backward compatibility alias
@@ -4850,6 +4859,37 @@ function noteApp() {
             document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
         },
         
+        // Callers flush the outgoing path before moving the open note or a
+        // parent folder. Queue edits during the move too: writing the destination
+        // early would create it and prevent the server from moving the file.
+        _movePath(endpoint, oldPath, newPath) {
+            const request = fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ oldPath, newPath })
+            });
+            const note = this.currentNote;
+            if (note === oldPath || note.startsWith(oldPath + '/')) {
+                this._noteSave = request.then(response => {
+                    if (response.ok && this.currentNote === note) {
+                        this.currentNote = newPath + note.slice(oldPath.length);
+                        // A later failed Back must return to the moved note. A
+                        // traversal already in progress owns its own entry.
+                        const state = window.history.state;
+                        if (state?.notePath === note) {
+                            this._setNoteHistory(this.currentNote, state.searchQuery, true);
+                        }
+                    }
+                    return response.ok;
+                }, () => false).then(moved => {
+                    this._noteSave = null;
+                    return this._saveQueued ? this.saveNote() : moved;
+                });
+            }
+            // The caller handles errors and resyncs the optimistic sidebar.
+            return request;
+        },
+
         async onFolderDrop(targetFolderPath) {
             // Ignore if we're dropping into the editor
             if (this.dropTarget === 'editor') {
@@ -4880,6 +4920,7 @@ function noteApp() {
                 if (newPath === draggedPath) return;
                 
                 const oldPrefix = draggedPath + '/';
+                if (this.currentNote.startsWith(oldPrefix) && !await this._flushPendingSave(this._navigationId)) return;
                 const newPrefix = newPath + '/';
                 const wasExpanded = this.expandedFolders.has(draggedPath);
                 
@@ -4898,18 +4939,11 @@ function noteApp() {
                 if (wasExpanded) {
                     this.expandedFolders.delete(draggedPath);
                     this.expandedFolders.add(newPath);
-                    this.saveExpandedFolders();
+                    this.expandedFolders = new Set(this.expandedFolders);
                 }
-                if (this.currentNote && this.currentNote.startsWith(oldPrefix)) {
-                    this.currentNote = newPrefix + this.currentNote.substring(oldPrefix.length);
-                }
-                
+
                 try {
-                    const response = await fetch('/api/folders/move', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ oldPath: draggedPath, newPath })
-                    });
+                    const response = await this._movePath('/api/folders/move', draggedPath, newPath);
                     if (!response.ok) {
                         const errorData = await response.json().catch(() => ({}));
                         throw new Error(errorData.detail || this.t('move.failed_folder'));
@@ -4934,8 +4968,8 @@ function noteApp() {
             
             if (newPath === draggedPath) return;
             
+            if (this.currentNote === draggedPath && !await this._flushPendingSave(this._navigationId)) return;
             const wasFavorited = isNote && this.favoritesSet.has(draggedPath);
-            const wasCurrentNote = this.currentNote === draggedPath;
             const wasCurrentMedia = this.currentMedia === draggedPath;
             
             this._optimisticRenameNote(draggedPath, newPath);
@@ -4946,16 +4980,11 @@ function noteApp() {
                 this.favoritesSet = new Set(this.favorites);
                 this.saveFavorites();
             }
-            if (wasCurrentNote) this.currentNote = newPath;
             if (wasCurrentMedia) this.currentMedia = newPath;
             
             try {
                 const endpoint = isMedia ? '/api/media/move' : '/api/notes/move';
-                const response = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ oldPath: draggedPath, newPath })
-                });
+                const response = await this._movePath(endpoint, draggedPath, newPath);
                 if (!response.ok) {
                     const errorData = await response.json().catch(() => ({}));
                     const errorKey = isMedia ? 'move.failed_media' : 'move.failed_note';
@@ -4969,10 +4998,24 @@ function noteApp() {
             }
         },
         
-        
+        // Index app entries so a rejected Back or Forward can be reversed
+        // without overwriting the destination or losing the forward stack.
+        _setHistory(state, url, replace = false) {
+            const index = window.history.state?.historyIndex ?? this._historyIndex;
+            this._historyIndex = replace ? index : index + 1;
+            const entry = { ...state, historyIndex: this._historyIndex };
+            if (replace) window.history.replaceState(entry, '', url);
+            else window.history.pushState(entry, '', url);
+        },
+
+        _setNoteHistory(notePath, searchQuery = '', replace = false) {
+            let url = '/' + encodeVaultPath(notePath.replace(/\.md$/i, ''));
+            if (searchQuery) url += `?search=${encodeURIComponent(searchQuery)}`;
+            this._setHistory({ notePath, searchQuery, homepageFolder: this.selectedHomepageFolder || '' }, url, replace);
+        },
+
         // Load a specific note
-        async loadNote(notePath, updateHistory = true, searchQuery = '') {
-            const navigation = ++this._navigationId;
+        async loadNote(notePath, updateHistory = true, searchQuery = '', navigation = ++this._navigationId) {
             const keepKanban = this._keepKanban;
             this._keepKanban = false;
             if (!await this._flushPendingSave(navigation)) return;
@@ -4998,13 +5041,13 @@ function noteApp() {
                 }
                 
                 if (response.status === 404) {
-                    window.history.replaceState({ homepageFolder: this.selectedHomepageFolder || '' }, '', '/');
+                    this._setHistory({ homepageFolder: this.selectedHomepageFolder || '' }, '/', true);
                     this.currentNote = '';
                     this.noteContent = '';
                     this.noteBaseHash = null;
                     this.closeMediaViewer();
                     document.title = this.appName;
-                    return;
+                    return true;
                 }
 
                 this.currentNote = notePath;
@@ -5037,27 +5080,7 @@ function noteApp() {
                 this.redoHistory = [];
                 this.hasPendingHistoryChanges = false;
                 
-                // Update browser URL and history
-                if (updateHistory) {
-                    // Encode the path properly (spaces become %20, etc.)
-                    const pathWithoutExtension = notePath.replace('.md', '');
-                    // Encode each path segment to handle special characters
-                    const encodedPath = pathWithoutExtension.split('/').map(segment => encodeURIComponent(segment)).join('/');
-                    let url = `/${encodedPath}`;
-                    // Add search query parameter if present
-                    if (searchQuery) {
-                        url += `?search=${encodeURIComponent(searchQuery)}`;
-                    }
-                    window.history.pushState(
-                        { 
-                            notePath: notePath, 
-                            searchQuery: searchQuery,
-                            homepageFolder: this.selectedHomepageFolder || '' // Save current folder state
-                        },
-                        '',
-                        url
-                    );
-                }
+                if (updateHistory) this._setNoteHistory(notePath, searchQuery);
                 
                 // Calculate stats if plugin enabled
                 if (this.statsPluginEnabled) {
@@ -5110,7 +5133,7 @@ function noteApp() {
                         this.scrollNoteIntoView(notePath);
                     });
                 });
-                
+                return true;
             } catch (error) {
                 if (navigation === this._navigationId) ErrorHandler.handle('load note', error);
             }
@@ -5125,7 +5148,7 @@ function noteApp() {
             if (path.toLowerCase().endsWith('.md')) {
                 path = path.slice(0, -3);
                 // Update URL bar to show clean path without .md
-                window.history.replaceState(null, '', path);
+                window.history.replaceState(window.history.state, '', path);
             }
             
             // Skip if root path or static assets
@@ -5141,7 +5164,8 @@ function noteApp() {
             
             if (matchedItem && matchedItem.type !== 'note') {
                 // It's a media file, view it
-                this.viewMedia(decodedPath, matchedItem.type, false); // false = don't update history
+                this._setHistory({ mediaPath: decodedPath }, window.location.href, true);
+                this.viewMedia(decodedPath, matchedItem.type, false);
             } else {
                 // It's a note, add .md extension and load it
                 const notePath = decodedPath + '.md';
@@ -5152,6 +5176,7 @@ function noteApp() {
                 
                 // Try to load the note directly - the backend will handle 404 if it doesn't exist
                 // This is more robust than checking the frontend notes list
+                this._setHistory({ notePath, searchQuery: searchParam || '' }, window.location.href, true);
                 this.loadNote(notePath, false, searchParam || '');
                 
                 // If there's a search parameter, populate the search box and trigger search
@@ -5788,6 +5813,7 @@ function noteApp() {
         async _finalizeRenameFolder(folderPath, newPath) {
             const folderPrefix = folderPath + '/';
             const newFolderPrefix = newPath + '/';
+            if (this.currentNote.startsWith(folderPrefix) && !await this._flushPendingSave(this._navigationId)) return false;
             
             // Optimistic cascade: rewrite folder + every nested folder + every
             // note path. Sidebar reflects the rename instantly.
@@ -5806,16 +5832,9 @@ function noteApp() {
                 this.favoritesSet = new Set(newFavorites);
                 this.saveFavorites();
             }
-            if (this.currentNote && this.currentNote.startsWith(folderPrefix)) {
-                this.currentNote = newFolderPrefix + this.currentNote.substring(folderPrefix.length);
-            }
-            
+
             try {
-                const response = await fetch('/api/folders/rename', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ oldPath: folderPath, newPath: newPath })
-                });
+                const response = await this._movePath('/api/folders/rename', folderPath, newPath);
                 if (!response.ok) throw new Error('Server returned error');
                 this._noteKanbanFolderMove(folderPath, newPath);
                 if (this.kanbanFolder) await this.loadKanbanOrder();
@@ -5850,9 +5869,9 @@ function noteApp() {
                 this.saveFavorites();
             }
             if (this.currentNote && this.currentNote.startsWith(folderPrefix)) {
-                this.currentNote = '';
-                this.noteContent = '';
                 document.title = this.appName;
+                this._setHistory({}, '/', true);
+                await this._discardDeletedNote();
             }
             
             try {
@@ -6222,12 +6241,23 @@ function noteApp() {
             this.autoSave();
         },
         
+        // A confirmed deletion discards this note's timer, not the next note's
+        // edits. Let any POST finish before DELETE so it cannot recreate the file.
+        async _discardDeletedNote() {
+            this._cancelAutosave();
+            this._saveQueued = false;
+            this.currentNote = '';
+            this.noteContent = '';
+            this.noteBaseHash = null;
+            await this._noteSave;
+        },
+
         // Join a write already in progress. More typing during the write can
         // arm a new timer, so check again before letting the editor change.
         async _flushPendingSave(navigation) {
-            while (navigation === this._navigationId && this.currentNote &&
-                   (this._noteSave || this.saveTimeout || this._saveQueued)) {
-                if (!await (this._noteSave || this.saveNote())) return false;
+            while (navigation === this._navigationId &&
+                   (this._noteSave || (this.currentNote && (this.saveTimeout || this._saveQueued)))) {
+                if (!await (this._noteSave || this.saveNote()) && this.currentNote) return false;
             }
             return navigation === this._navigationId;
         },
@@ -6313,7 +6343,7 @@ function noteApp() {
                 }
             } catch (error) {
                 // Keep the draft and retry on the next save or navigation.
-                this._saveQueued = notePath === this.currentNote;
+                if (notePath === this.currentNote) this._saveQueued = true;
                 this.lastSaved = false;
                 ErrorHandler.handle('save note', error);
                 return false;
@@ -6322,10 +6352,10 @@ function noteApp() {
                 this._noteSave = null;
             }
 
-            // Release the write before reloading: loadNote also waits for it.
+            // Reload is part of the current selection, not a new navigation.
+            // Release the write first: loadNote also waits for it.
             if (reload) {
-                await this.loadNote(notePath, false);
-                return false;
+                return this.loadNote(notePath, false, this.currentSearchHighlight, this._navigationId);
             }
             return this._saveQueued ? this.saveNote() : true;
         },
@@ -6384,10 +6414,12 @@ function noteApp() {
                 return;
             }
             
-            // Optimistic rename: rewrite local path now + favorites + current
-            // note pointer. The file itself moves through /api/notes/move so a
-            // share token follows it. POST-then-DELETE revoked the link, because
-            // delete means the note is gone.
+            // Finish writes while the old path is still valid, including any
+            // edits queued while an earlier save was in flight.
+            if (!await this._flushPendingSave(this._navigationId) || this.currentNote !== oldPath) return;
+
+            // Update the sidebar and favorites immediately. The move endpoint
+            // preserves the share token, unlike creating and deleting files.
             this._optimisticRenameNote(oldPath, newPath);
             this._rebuildTreeAfterMutation();
             
@@ -6396,40 +6428,12 @@ function noteApp() {
                 this.favoritesSet = new Set(this.favorites);
                 this.saveFavorites();
             }
-            this.currentNote = newPath;
 
-            // A pending autosave targets currentNote, which is already the new
-            // path. Let it fire and it would create the destination before the
-            // move, and the move would refuse to overwrite that file.
-            this.flushHistory();
-            this._cancelAutosave();
-            
             try {
-                const response = await fetch('/api/notes/move', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ oldPath, newPath })
-                });
+                const response = await this._movePath('/api/notes/move', oldPath, newPath);
                 if (!response.ok) {
                     const errorData = await response.json().catch(() => ({}));
                     throw new Error(errorData.detail || 'Server returned error');
-                }
-                // The moved file has the last saved copy. Write the editor
-                // buffer too, so a rename before autosave does not drop keystrokes.
-                const saveResponse = await fetch(`/api/notes/${encodeVaultPath(newPath)}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ content: this.noteContent, base_hash: this.noteBaseHash })
-                });
-                if (saveResponse.status === 409) {
-                    // Changed elsewhere before the rename: the regular save asks what to do.
-                    this.saveNote();
-                } else if (!saveResponse.ok) {
-                    throw new Error('Server returned error');
-                } else if (newPath === this.currentNote) {
-                    // Our own write: it is the base for the next save.
-                    const saved = await saveResponse.json();
-                    this.noteBaseHash = saved.hash || null;
                 }
                 await this.loadSharedNotePaths();
             } catch (error) {
@@ -6467,14 +6471,13 @@ function noteApp() {
             }
             
             if (this.currentNote === notePath) {
-                this.currentNote = '';
-                this.noteContent = '';
                 this.currentNoteName = '';
                 this._lastRenderedContent = '';
                 this._lastRenderedNote = '';
                 this._cachedRenderedHTML = '';
                 document.title = this.appName;
-                window.history.replaceState({}, '', '/');
+                this._setHistory({}, '/', true);
+                await this._discardDeletedNote();
             }
             
             try {
@@ -9312,11 +9315,7 @@ function noteApp() {
             this.mobileSidebarOpen = false;
             this.kanbanFolder = folderPath;
             if (leavingNote || window.location.pathname !== '/') {
-                window.history.pushState(
-                    { homepageFolder: this.selectedHomepageFolder || '' },
-                    '',
-                    '/'
-                );
+                this._setHistory({ homepageFolder: this.selectedHomepageFolder || '' }, '/');
             }
             const boardState = await this.loadKanbanOrder();
             if (this.kanbanFolder !== folderPath) return;
@@ -9351,11 +9350,7 @@ function noteApp() {
             this.backlinks = [];
             this.shareInfo = null;
             document.title = this.appName;
-            window.history.replaceState(
-                { homepageFolder: this.selectedHomepageFolder || '' },
-                '',
-                '/'
-            );
+            this._setHistory({ homepageFolder: this.selectedHomepageFolder || '' }, '/', true);
         },
 
         openKanbanCard(path) {
@@ -9668,8 +9663,8 @@ function noteApp() {
             const newPath = targetFolderPath ? `${targetFolderPath}/${filename}` : filename;
             if (newPath === notePath) return;
 
+            if (this.currentNote === notePath && !await this._flushPendingSave(this._navigationId)) return;
             const wasFavorited = this.favoritesSet.has(notePath);
-            const wasCurrent = this.currentNote === notePath;
             this._optimisticRenameNote(notePath, newPath);
             this._rebuildTreeAfterMutation();
             if (wasFavorited) {
@@ -9677,14 +9672,9 @@ function noteApp() {
                 this.favoritesSet = new Set(this.favorites);
                 this.saveFavorites();
             }
-            if (wasCurrent) this.currentNote = newPath;
 
             try {
-                const response = await fetch('/api/notes/move', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ oldPath: notePath, newPath }),
-                });
+                const response = await this._movePath('/api/notes/move', notePath, newPath);
                 if (!response.ok) {
                     const errorData = await response.json().catch(() => ({}));
                     throw new Error(errorData.detail || this.t('move.failed_note'));
@@ -9721,7 +9711,7 @@ function noteApp() {
                 breadcrumb: null
             };
             
-            window.history.pushState({ homepageFolder: folderPath || '' }, '', '/');
+            this._setHistory({ homepageFolder: folderPath || '' }, '/');
         },
         
         // Navigate to homepage root and clear all editor state
@@ -9753,7 +9743,7 @@ function noteApp() {
                 breadcrumb: null
             };
             
-            window.history.pushState({ homepageFolder: '' }, '', '/');
+            this._setHistory({ homepageFolder: '' }, '/');
         },
         
         // Mobile files/home tab - context-aware behavior
