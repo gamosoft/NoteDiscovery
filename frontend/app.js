@@ -291,6 +291,49 @@ function applyEditorOutdent(text, selStart, selEnd) {
 }
 
 function noteApp() {
+    // File operations must finish in user order, even when the selection changes.
+    // Track paths only for the lifetime of an action (including its confirmation
+    // dialog). A later file at the same name must not inherit an old redirect.
+    let fileChange = null;
+    let unconfirmedChange = null;
+    const targets = new Set();
+    const under = (path, root) => !!path && !!root && (path === root || path.startsWith(root + '/'));
+
+    async function withTarget(path, action) {
+        const target = { path };
+        targets.add(target);
+        try {
+            return await action(target);
+        } finally {
+            targets.delete(target);
+        }
+    }
+
+    function queueChange(path, action, confirmDelete) {
+        return withTarget(path, async target => {
+            if (confirmDelete) {
+                if (!await confirmDelete()) return;
+                target.deleting = true;
+            }
+            const pending = Promise.resolve(fileChange).then(() => {
+                if (target.path) return action(target.path);
+                if (target.deleting) {
+                    ErrorHandler.handle('delete item', new Error('The target changed while waiting for a move'));
+                }
+            });
+            fileChange = pending;
+            try {
+                return await pending;
+            } finally {
+                if (fileChange === pending) fileChange = null;
+            }
+        });
+    }
+
+    // The browser may already be displaying a Back/Forward destination while
+    // the editor is still saving or moving the last accepted entry.
+    const historyRepairs = new Map();
+
     return {
         // App state
         appName: 'NoteDiscovery',
@@ -339,6 +382,8 @@ function noteApp() {
         isSaving: false,
         lastSaved: false,
         noteBaseHash: null,        // Fingerprint of the current note as last read or written on disk
+        _movingNote: false,
+        _deletingNote: false,
         _noteSave: null,           // Shared by autosave, manual save and navigation
         _saveQueued: false,        // Another write is needed, including after a failed save
         _navigationId: 0,          // Only the latest selection may replace the editor
@@ -817,6 +862,7 @@ function noteApp() {
             
             // Parse URL and load specific note if provided
             this._historyIndex = window.history.state?.historyIndex ?? 0;
+            const historyOffset = this._historyIndex - (window.navigation?.currentEntry?.index ?? 0);
             this.loadItemFromURL();
             
             // Set initial homepage state ONLY if we're actually on the homepage
@@ -828,9 +874,20 @@ function noteApp() {
             // Listen for browser back/forward navigation
             window.addEventListener('popstate', async ({ state }) => {
                 const navigation = ++this._navigationId;
-                const index = state?.historyIndex ?? 0;
-                // Returning after a blocked traversal must not retry the failed
-                // write or reload the note over the draft.
+                // Earlier versions did not number entries. Stamp them as they
+                // are visited instead of treating them as the initial entry.
+                const position = window.navigation?.currentEntry?.index;
+                const index = state?.historyIndex ?? (position == null ? this._historyIndex - 1 : position + historyOffset);
+                if (historyRepairs.has(index)) {
+                    const repair = historyRepairs.get(index);
+                    historyRepairs.delete(index);
+                    state = { ...repair.state, historyIndex: index };
+                    window.history.replaceState(state, '', repair.url);
+                } else if (state?.historyIndex == null) {
+                    state = { ...state, historyIndex: index };
+                    window.history.replaceState(state, '', window.location.href);
+                }
+                // Returning from a rejected traversal must not reload the draft.
                 if (index === this._historyIndex) return;
 
                 const searchQuery = state?.searchQuery || '';
@@ -842,15 +899,13 @@ function noteApp() {
                 } else {
                     accepted = await this._flushPendingSave(navigation);
                 }
-                if (navigation !== this._navigationId) return;
-                if (!accepted) {
-                    // The browser already moved. Keep both entries for a retry.
-                    window.history.go(this._historyIndex - index);
-                    return;
-                }
+                if (navigation !== this._navigationId || !accepted) return;
                 this._historyIndex = index;
 
                 if (state?.notePath) {
+                    if (this.currentNote && this.currentNote !== state.notePath) {
+                        this._setNoteHistory(this.currentNote, searchQuery, true);
+                    }
                     if (searchQuery) {
                         this.searchQuery = searchQuery;
                         this.searchNotes();
@@ -1978,15 +2033,20 @@ function noteApp() {
             const after = this.noteContent.substring(caret);
             const head = before + item.insert;
 
-            const hasClosing = after.startsWith(']]');
-            this.noteContent = hasClosing ? (head + after) : (head + ']]' + after);
-            const newCaret = head.length + 2; // after the ]]
+            // Completing inside an existing link replaces its entire target.
+            // Preserve a heading or alias, and never consume the next link.
+            const suffix = after.match(/^[^\[\]\r\n#|]*((?:[#|][^\[\]\r\n]*)?\]\])/);
+            const close = suffix ? suffix[1] : ']]';
+            this.noteContent = head + close + (suffix ? after.slice(suffix[0].length) : after);
+            const newCaret = head.length + close.length;
 
             this.wlClose();
+            this.autoSave();
+            const note = this.currentNote;
             this.$nextTick(() => {
+                if (this.currentNote !== note) return;
                 textarea.focus();
                 textarea.selectionStart = textarea.selectionEnd = newCaret;
-                this.autoSave();
                 this.updateSyntaxHighlight();
             });
         },
@@ -4859,47 +4919,91 @@ function noteApp() {
             document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
         },
         
-        // Callers flush the outgoing path before moving the open note or a
-        // parent folder. Queue edits during the move too: writing the destination
-        // early would create it and prevent the server from moving the file.
-        _movePath(endpoint, oldPath, newPath) {
-            const request = fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ oldPath, newPath })
-            });
-            const note = this.currentNote;
-            if (note === oldPath || note.startsWith(oldPath + '/')) {
-                this._noteSave = request.then(response => {
-                    if (response.ok && this.currentNote === note) {
-                        this.currentNote = newPath + note.slice(oldPath.length);
-                        // A later failed Back must return to the moved note. A
-                        // traversal already in progress owns its own entry.
-                        const state = window.history.state;
-                        if (state?.notePath === note) {
-                            this._setNoteHistory(this.currentNote, state.searchQuery, true);
-                        }
-                    }
-                    return response.ok;
-                }, () => false).then(moved => {
-                    this._noteSave = null;
-                    return this._saveQueued ? this.saveNote() : moved;
-                });
-            }
-            // The caller handles errors and resyncs the optimistic sidebar.
-            return request;
+        // A failed connection doesn't tell us whether the server committed.
+        // A matching destination hash lets us follow a moved note safely.
+        async _confirmedDestination(change) {
+            if (!change.destination) return true;
+            const moved = await fetch(`/api/notes/${encodeVaultPath(change.destination)}`);
+            return moved.ok && change.hash && (await moved.json()).hash === change.hash;
         },
 
-        async onFolderDrop(targetFolderPath) {
-            // Ignore if we're dropping into the editor
-            if (this.dropTarget === 'editor') {
-                return;
+        async _requestPathChange(endpoint, options, oldPath, newPath) {
+            const note = this.currentNote;
+            const current = under(note, oldPath);
+            if (current) unconfirmedChange = null;
+            let response;
+            try {
+                response = await fetch(endpoint, options);
+                if (!current || response.ok || response.status < 500) return response;
+            } catch (error) {
+                if (!current) throw error;
             }
-            
-            // Capture dragged item info immediately (ondragend may clear it)
-            if (!this.draggedItem) return;
-            const { path: draggedPath, type: draggedType } = this.draggedItem;
-            
+
+            // Even a successful GET can race the outstanding move or DELETE.
+            // Keep its destination until the next conditional write completes.
+            const change = {
+                source: note,
+                destination: newPath ? newPath + note.slice(oldPath.length) : '',
+                hash: this.noteBaseHash
+            };
+            unconfirmedChange = change;
+            const source = await fetch(`/api/notes/${encodeVaultPath(note)}`);
+            if (source.status === 404 && await this._confirmedDestination(change)) {
+                unconfirmedChange = null;
+                return { ok: true };
+            }
+            if (!response) throw new Error('Could not verify the file operation');
+            return response;
+        },
+
+        async _movePath(endpoint, oldPath, newPath) {
+            const note = this.currentNote;
+            // Do not let an autosave recreate the source or create the destination
+            // before the server has finished moving the open note.
+            const moving = under(note, oldPath);
+            if (moving) this._movingNote = true;
+            let response;
+            try {
+                response = await this._requestPathChange(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ oldPath, newPath })
+                }, oldPath, newPath);
+                if (response.ok) {
+                    for (const target of targets) {
+                        if (under(target.path, oldPath)) {
+                            target.path = newPath + target.path.slice(oldPath.length);
+                        }
+                    }
+                    if (moving) {
+                        this.currentNote = newPath + note.slice(oldPath.length);
+                        this._setNoteHistory(this.currentNote, this.currentSearchHighlight, true);
+                    }
+                }
+                return response;
+            } finally {
+                // A failed optimistic move must not let a queued delete hit a
+                // different file that already existed at the destination.
+                if (!response?.ok) {
+                    for (const target of targets) {
+                        if (under(target.path, newPath)) target.path = null;
+                    }
+                }
+                if (moving) {
+                    this._movingNote = false;
+                    const deleting = [...targets].some(t => t.deleting && under(this.currentNote, t.path));
+                    if (this._saveQueued && !deleting) await this.saveNote();
+                }
+            }
+        },
+
+        onFolderDrop(targetFolderPath) {
+            if (this.dropTarget === 'editor' || !this.draggedItem) return;
+            const { path, type } = this.draggedItem;
+            return queueChange(path, source => this._dropItem(source, type, targetFolderPath));
+        },
+
+        async _dropItem(draggedPath, draggedType, targetFolderPath) {
             // Determine item category for endpoint selection
             const isFolder = draggedType === 'folder';
             const isNote = draggedType === 'note';
@@ -4920,7 +5024,7 @@ function noteApp() {
                 if (newPath === draggedPath) return;
                 
                 const oldPrefix = draggedPath + '/';
-                if (this.currentNote.startsWith(oldPrefix) && !await this._flushPendingSave(this._navigationId)) return;
+                if (this.currentNote.startsWith(oldPrefix) && !await this._flushPendingSave()) return false;
                 const newPrefix = newPath + '/';
                 const wasExpanded = this.expandedFolders.has(draggedPath);
                 
@@ -4968,7 +5072,7 @@ function noteApp() {
             
             if (newPath === draggedPath) return;
             
-            if (this.currentNote === draggedPath && !await this._flushPendingSave(this._navigationId)) return;
+            if (this.currentNote === draggedPath && !await this._flushPendingSave()) return false;
             const wasFavorited = isNote && this.favoritesSet.has(draggedPath);
             const wasCurrentMedia = this.currentMedia === draggedPath;
             
@@ -5000,8 +5104,30 @@ function noteApp() {
         
         // Index app entries so a rejected Back or Forward can be reversed
         // without overwriting the destination or losing the forward stack.
+        _restoreHistory(navigation) {
+            // A newer click can supersede a traversal but also fail. Roll back
+            // from the browser's actual position only when the latest attempt fails.
+            const index = window.history.state?.historyIndex;
+            if (navigation === this._navigationId && index != null && index !== this._historyIndex) {
+                window.history.go(this._historyIndex - index);
+            }
+        },
+
+        _replaceEditorHistory(state, url) {
+            if (window.history.state?.historyIndex !== this._historyIndex) {
+                historyRepairs.set(this._historyIndex, { state, url });
+            } else {
+                this._setHistory(state, url, true);
+            }
+        },
+
         _setHistory(state, url, replace = false) {
             const index = window.history.state?.historyIndex ?? this._historyIndex;
+            if (!replace) {
+                for (const key of historyRepairs.keys()) {
+                    if (key > index) historyRepairs.delete(key);
+                }
+            }
             this._historyIndex = replace ? index : index + 1;
             const entry = { ...state, historyIndex: this._historyIndex };
             if (replace) window.history.replaceState(entry, '', url);
@@ -5011,14 +5137,22 @@ function noteApp() {
         _setNoteHistory(notePath, searchQuery = '', replace = false) {
             let url = '/' + encodeVaultPath(notePath.replace(/\.md$/i, ''));
             if (searchQuery) url += `?search=${encodeURIComponent(searchQuery)}`;
-            this._setHistory({ notePath, searchQuery, homepageFolder: this.selectedHomepageFolder || '' }, url, replace);
+            const state = { notePath, searchQuery, homepageFolder: this.selectedHomepageFolder || '' };
+            if (replace) this._replaceEditorHistory(state, url);
+            else this._setHistory(state, url);
         },
 
         // Load a specific note
-        async loadNote(notePath, updateHistory = true, searchQuery = '', navigation = ++this._navigationId) {
+        loadNote(notePath, updateHistory = true, searchQuery = '', navigation = ++this._navigationId) {
+            return withTarget(notePath, target => this._loadNote(target, updateHistory, searchQuery, navigation));
+        },
+
+        async _loadNote(target, updateHistory, searchQuery, navigation) {
             const keepKanban = this._keepKanban;
             this._keepKanban = false;
             if (!await this._flushPendingSave(navigation)) return;
+            const notePath = target.path;
+            if (!notePath) return this._restoreHistory(navigation);
             try {
                 // Close mobile sidebar when a note is selected
                 this.mobileSidebarOpen = false;
@@ -5034,7 +5168,14 @@ function noteApp() {
                 // The old note stays editable while the GET is in flight. Save
                 // any further input before replacing it, even on a missing note.
                 if (!await this._flushPendingSave(navigation)) return;
-                if (notePath === this.currentNote && baseBeforeLoad !== this.noteBaseHash) return;
+                if (navigation !== this._navigationId) return;
+                if (!target.path) return this._restoreHistory(navigation);
+                if (target.path !== notePath) {
+                    return this._loadNote(target, updateHistory, searchQuery, navigation);
+                }
+                if (notePath === this.currentNote && baseBeforeLoad !== this.noteBaseHash) {
+                    return this._restoreHistory(navigation);
+                }
                 if (!keepKanban) {
                     this.kanbanFolder = '';
                     this.kanbanOrder = null;
@@ -5050,93 +5191,99 @@ function noteApp() {
                     return true;
                 }
 
-                this.currentNote = notePath;
-                this._lastRenderedContent = ''; // Clear render cache for new note
-                this._lastRenderedNote = '';
-                this._cachedRenderedHTML = '';
-                this._initializedVideoSources = new Set(); // Clear video cache for new note
-                this.noteContent = data.content;
-                this.noteBaseHash = data.hash || null;
-                // Note: scroll restoration happens later in the post-$nextTick block below
-                // (where the existing scrollToTop call used to live), via _restoreNoteScroll().
-                // Doing it there means a single, unified restore path instead of two racing
-                // ones. See the post-$nextTick block for the full timing rationale.
-                this.currentNoteName = notePath.split('/').pop().replace('.md', '');
-                this.closeMediaViewer(); // Clear image viewer when loading a note
-                this.shareInfo = null; // Reset share info for new note
-                
-                // Update browser tab title
-                document.title = `${this.currentNoteName} - ${this.appName}`;
-                this.lastSaved = false;
-                
-                // Extract outline for TOC panel
-                this.extractOutline(data.content);
-
-                // Store backlinks from API response
-                this.backlinks = data.backlinks || [];
-
-                // Initialize undo/redo history for this note (with cursor at start)
-                this.undoHistory = [{ content: data.content, cursorPos: 0 }];
-                this.redoHistory = [];
-                this.hasPendingHistoryChanges = false;
-                
-                if (updateHistory) this._setNoteHistory(notePath, searchQuery);
-                
-                // Calculate stats if plugin enabled
-                if (this.statsPluginEnabled) {
-                    this.calculateStats();
-                }
-                
-                // Parse frontmatter metadata
-                this.parseMetadata();
-                
-                // Store search query for highlighting
-                if (searchQuery) {
-                    this.currentSearchHighlight = searchQuery;
-                } else {
-                    // Clear highlights if no search query
-                    this.currentSearchHighlight = '';
-                }
-                
-                // Expand folder tree to show the loaded note
-                this.expandFolderForNote(notePath);
-                
-                // Use $nextTick twice to ensure Alpine.js has time to:
-                // 1. First tick: expand folders and update DOM
-                // 2. Second tick: highlight the note and setup everything else
-                this.$nextTick(() => {
-                    this.$nextTick(() => {
-                        this.refreshDOMCache();
-                        this.setupScrollSync();
-                        // First pass: editor is ready (textarea reflows synchronously). Preview
-                        // may still have scrollHeight=0 because the markdown render pipeline
-                        // (marked + MathJax + Mermaid + syntax highlighting) is async.
-                        this._restoreNoteScroll();
-                        // Second pass on a later frame: by now the preview pane has typically
-                        // rendered and laid out, so its scrollTop write actually sticks. The
-                        // helper is idempotent — re-running for the editor is a no-op.
-                        requestAnimationFrame(() => {
-                            requestAnimationFrame(() => {
-                                this._restoreNoteScroll();
-                            });
-                        });
-
-                        // Apply or clear search highlighting
-                        if (searchQuery) {
-                            // Pass true to focus editor when loading from search result
-                            this.highlightSearchTerm(searchQuery, true);
-                        } else {
-                            this.clearSearchHighlights();
-                        }
-                        
-                        // Scroll note into view in sidebar if needed
-                        this.scrollNoteIntoView(notePath);
-                    });
-                });
+                this._showNote(notePath, data, searchQuery, updateHistory);
                 return true;
             } catch (error) {
                 if (navigation === this._navigationId) ErrorHandler.handle('load note', error);
+                this._restoreHistory(navigation);
             }
+        },
+
+        _showNote(notePath, data, searchQuery, updateHistory) {
+            unconfirmedChange = null;
+            this.currentNote = notePath;
+            this._lastRenderedContent = ''; // Clear render cache for new note
+            this._lastRenderedNote = '';
+            this._cachedRenderedHTML = '';
+            this._initializedVideoSources = new Set(); // Clear video cache for new note
+            this.noteContent = data.content;
+            this.noteBaseHash = data.hash || null;
+            // Note: scroll restoration happens later in the post-$nextTick block below
+            // (where the existing scrollToTop call used to live), via _restoreNoteScroll().
+            // Doing it there means a single, unified restore path instead of two racing
+            // ones. See the post-$nextTick block for the full timing rationale.
+            this.currentNoteName = notePath.split('/').pop().replace('.md', '');
+            this.closeMediaViewer(); // Clear image viewer when loading a note
+            this.shareInfo = null; // Reset share info for new note
+
+            // Update browser tab title
+            document.title = `${this.currentNoteName} - ${this.appName}`;
+            this.lastSaved = false;
+
+            // Extract outline for TOC panel
+            this.extractOutline(data.content);
+
+            // Store backlinks from API response
+            this.backlinks = data.backlinks || [];
+
+            // Initialize undo/redo history for this note (with cursor at start)
+            this.undoHistory = [{ content: data.content, cursorPos: 0 }];
+            this.redoHistory = [];
+            this.hasPendingHistoryChanges = false;
+
+            if (updateHistory) this._setNoteHistory(notePath, searchQuery);
+
+            // Calculate stats if plugin enabled
+            if (this.statsPluginEnabled) {
+                this.calculateStats();
+            }
+
+            // Parse frontmatter metadata
+            this.parseMetadata();
+
+            // Store search query for highlighting
+            if (searchQuery) {
+                this.currentSearchHighlight = searchQuery;
+            } else {
+                // Clear highlights if no search query
+                this.currentSearchHighlight = '';
+            }
+
+            // Expand folder tree to show the loaded note
+            this.expandFolderForNote(notePath);
+
+            // Use $nextTick twice to ensure Alpine.js has time to:
+            // 1. First tick: expand folders and update DOM
+            // 2. Second tick: highlight the note and setup everything else
+            this.$nextTick(() => {
+                this.$nextTick(() => {
+                    this.refreshDOMCache();
+                    this.setupScrollSync();
+                    // First pass: editor is ready (textarea reflows synchronously). Preview
+                    // may still have scrollHeight=0 because the markdown render pipeline
+                    // (marked + MathJax + Mermaid + syntax highlighting) is async.
+                    this._restoreNoteScroll();
+                    // Second pass on a later frame: by now the preview pane has typically
+                    // rendered and laid out, so its scrollTop write actually sticks. The
+                    // helper is idempotent — re-running for the editor is a no-op.
+                    requestAnimationFrame(() => {
+                        requestAnimationFrame(() => {
+                            this._restoreNoteScroll();
+                        });
+                    });
+
+                    // Apply or clear search highlighting
+                    if (searchQuery) {
+                        // Pass true to focus editor when loading from search result
+                        this.highlightSearchTerm(searchQuery, true);
+                    } else {
+                        this.clearSearchHighlights();
+                    }
+
+                    // Scroll note into view in sidebar if needed
+                    this.scrollNoteIntoView(notePath);
+                });
+            });
         },
         
         // Load item (note or media) from URL path
@@ -5754,6 +5901,16 @@ function noteApp() {
         confirmModalAsk(options = {}) {
             const { message, title, danger = true, confirmLabel, cancelLabel } = options;
             return new Promise((resolve) => {
+                // A late save conflict can arrive while another confirmation
+                // is open. Do not replace its outstanding promise.
+                if (this._confirmModalResolve) {
+                    const finish = this._confirmModalResolve;
+                    this._confirmModalResolve = ok => {
+                        finish(ok);
+                        this.confirmModalAsk(options).then(resolve);
+                    };
+                    return;
+                }
                 this.confirmModalTitle = title || this.t('common.confirm_title');
                 this.confirmModalMessage = message || '';
                 this.confirmModalDanger = danger;
@@ -5810,10 +5967,14 @@ function noteApp() {
             if (ok) this.closeRenameFolderModal();
         },
         
-        async _finalizeRenameFolder(folderPath, newPath) {
+        _finalizeRenameFolder(folderPath, newPath) {
+            return queueChange(folderPath, source => this._renameFolder(source, newPath));
+        },
+
+        async _renameFolder(folderPath, newPath) {
             const folderPrefix = folderPath + '/';
             const newFolderPrefix = newPath + '/';
-            if (this.currentNote.startsWith(folderPrefix) && !await this._flushPendingSave(this._navigationId)) return false;
+            if (this.currentNote.startsWith(folderPrefix) && !await this._flushPendingSave()) return false;
             
             // Optimistic cascade: rewrite folder + every nested folder + every
             // note path. Sidebar reflects the rename instantly.
@@ -5849,11 +6010,12 @@ function noteApp() {
         },
         
         // Delete folder (cascade: every nested folder + note)
-        async deleteFolder(folderPath, folderName) {
-            const ok = await this.confirmModalAsk({
-                message: this.t('folders.confirm_delete', { name: folderName }),
-            });
-            if (!ok) return;
+        deleteFolder(folderPath, folderName) {
+            return queueChange(folderPath, path => this._deleteFolder(path), () =>
+                this.confirmModalAsk({ message: this.t('folders.confirm_delete', { name: folderName }) }));
+        },
+
+        async _deleteFolder(folderPath) {
 
             const folderPrefix = folderPath + '/';
             this._dropKanbanUnder(folderPath);
@@ -5868,19 +6030,8 @@ function noteApp() {
                 this.favoritesSet = new Set(newFavorites);
                 this.saveFavorites();
             }
-            if (this.currentNote && this.currentNote.startsWith(folderPrefix)) {
-                document.title = this.appName;
-                this._setHistory({}, '/', true);
-                await this._discardDeletedNote();
-            }
-            
             try {
-                const response = await fetch(`/api/folders/${encodeURIComponent(folderPath)}`, {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' }
-                });
-                if (!response.ok) throw new Error('Server returned error');
-                this.loadTagsDebounced();
+                await this._deletePath(folderPath, `/api/folders/${encodeURIComponent(folderPath)}`);
             } catch (error) {
                 ErrorHandler.handle('delete folder', error);
                 await this.loadNotes({ silent: true });
@@ -5972,29 +6123,9 @@ function noteApp() {
             // Get previous state
             const previousState = this.undoHistory[this.undoHistory.length - 1];
             
-            // Apply previous state
-            this.isUndoRedo = true;
-            this.noteContent = previousState.content;
-            
-            // Recalculate stats with new content
-            if (this.statsPluginEnabled) {
-                this.calculateStats();
-            }
-            
-            // Restore cursor position from the state we're going back to
-            this.$nextTick(() => {
-                this.saveNote();
-                this.isUndoRedo = false;
-                if (editor) {
-                    setTimeout(() => {
-                        const newPos = Math.min(previousState.cursorPos, this.noteContent.length);
-                        editor.setSelectionRange(newPos, newPos);
-                        editor.focus();
-                    }, 0);
-                }
-            });
+            this._applyHistoryState(previousState, editor);
         },
-        
+
         // Redo last undone change
         redo() {
             if (!this.currentNote) return;
@@ -6012,29 +6143,30 @@ function noteApp() {
             // Push to undo history
             this.undoHistory.push(nextState);
             
-            // Apply next state
+            this._applyHistoryState(nextState, editor);
+        },
+
+        _applyHistoryState(state, editor) {
             this.isUndoRedo = true;
-            this.noteContent = nextState.content;
-            
-            // Recalculate stats with new content
-            if (this.statsPluginEnabled) {
-                this.calculateStats();
-            }
-            
-            // Restore cursor position from the state we're going forward to
+            this.noteContent = state.content;
+            if (this.statsPluginEnabled) this.calculateStats();
+
+            // The next note can finish loading before Alpine's next tick.
+            // Only cursor restoration depends on the DOM being up to date.
+            this.saveNote();
+            this.isUndoRedo = false;
+            if (!editor) return;
+            const note = this.currentNote;
             this.$nextTick(() => {
-                this.saveNote();
-                this.isUndoRedo = false;
-                if (editor) {
-                    setTimeout(() => {
-                        const newPos = Math.min(nextState.cursorPos, this.noteContent.length);
-                        editor.setSelectionRange(newPos, newPos);
-                        editor.focus();
-                    }, 0);
-                }
+                setTimeout(() => {
+                    if (this.currentNote !== note) return;
+                    const pos = Math.min(state.cursorPos, this.noteContent.length);
+                    editor.setSelectionRange(pos, pos);
+                    editor.focus();
+                }, 0);
             });
         },
-        
+
         // Markdown formatting helpers
         // Trim trailing whitespace from double-click word selections.
         // No-op on browsers that already exclude it (Firefox, Safari).
@@ -6241,31 +6373,82 @@ function noteApp() {
             this.autoSave();
         },
         
-        // A confirmed deletion discards this note's timer, not the next note's
-        // edits. Let any POST finish before DELETE so it cannot recreate the file.
-        async _discardDeletedNote() {
+        // Retain a draft until DELETE succeeds. A failed delete resumes saving
+        // on the original path, while a successful one discards pending writes.
+        async _deletePath(path, url) {
+            const current = under(this.currentNote, path);
+            if (current) {
+                this._deletingNote = true;
+                if (this.saveTimeout) this._saveQueued = true;
+                this._cancelAutosave();
+                await this._noteSave;
+            }
+            try {
+                const response = await this._requestPathChange(url, { method: 'DELETE' }, path);
+                if (!response.ok) throw new Error('Server returned error');
+                for (const target of targets) {
+                    if (under(target.path, path)) target.path = null;
+                }
+                if (current) {
+                    this._clearDeletedNote();
+                }
+                this.loadTagsDebounced();
+            } finally {
+                if (current) {
+                    this._deletingNote = false;
+                    if (this._saveQueued) await this.saveNote();
+                    // A later 412 might be an unrelated deletion. Do not
+                    // discard a new draft based on an old confirmation.
+                    unconfirmedChange = null;
+                }
+            }
+        },
+
+        _clearDeletedNote() {
             this._cancelAutosave();
             this._saveQueued = false;
             this.currentNote = '';
+            this.currentNoteName = '';
             this.noteContent = '';
             this.noteBaseHash = null;
-            await this._noteSave;
+            this._lastRenderedContent = '';
+            this._lastRenderedNote = '';
+            this._cachedRenderedHTML = '';
+            document.title = this.appName;
+            this._replaceEditorHistory({}, '/');
         },
 
-        // Join a write already in progress. More typing during the write can
-        // arm a new timer, so check again before letting the editor change.
+        // Navigation waits for file changes as well as writes. A move itself
+        // only drains writes and cannot be cancelled by a newer selection.
         async _flushPendingSave(navigation) {
-            while (navigation === this._navigationId &&
-                   (this._noteSave || (this.currentNote && (this.saveTimeout || this._saveQueued)))) {
-                if (!await (this._noteSave || this.saveNote()) && this.currentNote) return false;
+            const selecting = navigation !== undefined;
+            while (!selecting || navigation === this._navigationId) {
+                if (selecting && fileChange) {
+                    if (await fileChange === false) {
+                        this._restoreHistory(navigation);
+                        return false;
+                    }
+                    continue;
+                }
+                if (!this._noteSave && !(this.currentNote && (this.saveTimeout || this._saveQueued))) return true;
+                const saved = await (this._noteSave || this.saveNote());
+                if (!saved && this.currentNote) {
+                    if (selecting && fileChange) continue;
+                    this._restoreHistory(navigation);
+                    return false;
+                }
             }
-            return navigation === this._navigationId;
+            return false;
         },
 
         saveNote() {
             if (!this.currentNote || this._saveConflictOpen) return;
             this._cancelAutosave();
             this.flushHistory();
+            if (this._movingNote || this._deletingNote) {
+                this._saveQueued = true;
+                return fileChange;
+            }
             // Serialize writes so the next one uses the hash from the first.
             if (this._noteSave) {
                 this._saveQueued = true;
@@ -6280,18 +6463,29 @@ function noteApp() {
             this.isSaving = true;
             const notePath = this.currentNote;
             const content = this.noteContent;
-            let reload = false;
 
             try {
                 const response = await fetch(`/api/notes/${encodeVaultPath(notePath)}`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    // Explicit note creation uses a separate, unconditional POST.
+                    headers: { 'Content-Type': 'application/json', 'If-Match': '*' },
                     // base_hash lets the server refuse (409) a write over a file that
                     // changed on disk since we read it.
                     body: JSON.stringify({ content, base_hash: this.noteBaseHash })
                 });
 
-                if (response.status === 409) {
+                const change = unconfirmedChange;
+                if (response.status === 412 && change?.source === notePath &&
+                    await this._confirmedDestination(change)) {
+                    unconfirmedChange = null;
+                    if (change.destination) {
+                        this.currentNote = change.destination;
+                        this._setNoteHistory(this.currentNote, this.currentSearchHighlight, true);
+                        this._saveQueued = true;
+                    } else {
+                        this._clearDeletedNote();
+                    }
+                } else if (response.status === 409) {
                     const detail = await response.json();
                     if (notePath !== this.currentNote) {
                         // The user already moved to another note: its base hash is not ours to touch.
@@ -6308,11 +6502,29 @@ function noteApp() {
                     } else {
                         this._cancelAutosave();
                         this._saveQueued = false;
-                        reload = true;
+                        // Keep the reload inside this write. Calling loadNote
+                        // here would wait on the move that is waiting for us.
+                        const fresh = await fetch(`/api/notes/${encodeVaultPath(notePath)}`);
+                        if (!fresh.ok) throw new Error('Could not reload note');
+                        const data = await fresh.json();
+                        // New input still belongs to the pre-reload draft. Ask
+                        // before replacing either version, without POSTing a
+                        // hash we already know is stale.
+                        if ((this.saveTimeout || this._saveQueued) && await this._askSaveConflict(notePath)) {
+                            this.noteBaseHash = data.hash || null;
+                            this._saveQueued = true;
+                        } else {
+                            this._cancelAutosave();
+                            this._saveQueued = false;
+                            const title = this.currentNoteName;
+                            this._showNote(notePath, data, this.currentSearchHighlight, false);
+                            this.currentNoteName = title;
+                        }
                     }
                 } else if (response.ok) {
                     const result = await response.json();
                     if (notePath !== this.currentNote) return false;
+                    unconfirmedChange = null;
                     this.noteBaseHash = result.hash || null;
                     this.lastSaved = content === this.noteContent;
                     
@@ -6352,11 +6564,7 @@ function noteApp() {
                 this._noteSave = null;
             }
 
-            // Reload is part of the current selection, not a new navigation.
-            // Release the write first: loadNote also waits for it.
-            if (reload) {
-                return this.loadNote(notePath, false, this.currentSearchHighlight, this._navigationId);
-            }
+            if (this._deletingNote) return false;
             return this._saveQueued ? this.saveNote() : true;
         },
 
@@ -6379,12 +6587,13 @@ function noteApp() {
         },
 
         // Rename current note
-        async renameNote() {
+        renameNote() {
             if (!this.currentNote) return;
-            
-            const oldPath = this.currentNote;
-            const newName = this.currentNoteName.trim();
-            
+            const name = this.currentNoteName.trim();
+            return queueChange(this.currentNote, source => this._renameNote(source, name));
+        },
+
+        async _renameNote(oldPath, newName) {
             if (!newName) {
                 this.toast(this.t('notes.empty_name'), { type: 'warning' });
                 return;
@@ -6416,7 +6625,7 @@ function noteApp() {
             
             // Finish writes while the old path is still valid, including any
             // edits queued while an earlier save was in flight.
-            if (!await this._flushPendingSave(this._navigationId) || this.currentNote !== oldPath) return;
+            if (!await this._flushPendingSave() || this.currentNote !== oldPath) return false;
 
             // Update the sidebar and favorites immediately. The move endpoint
             // preserves the share token, unlike creating and deleting files.
@@ -6440,6 +6649,7 @@ function noteApp() {
                 ErrorHandler.handle('rename note', error);
                 await this.loadNotes({ silent: true });
                 await this.loadSharedNotePaths();
+                return false;
             }
         },
         
@@ -6452,15 +6662,14 @@ function noteApp() {
         },
         
         // Delete any note from sidebar
-        async deleteNote(notePath, noteName) {
-            const ok = await this.confirmModalAsk({
-                message: this.t('notes.confirm_delete', { name: noteName }),
-            });
-            if (!ok) return;
-            
-            // Optimistic: remove locally + clear current note + drop favorite
-            // before the network round-trip. Sidebar refreshes in <1ms on any
-            // vault size. On error we resync silently from disk.
+        deleteNote(notePath, noteName) {
+            return queueChange(notePath, path => this._deleteNote(path), () =>
+                this.confirmModalAsk({ message: this.t('notes.confirm_delete', { name: noteName }) }));
+        },
+
+        async _deleteNote(notePath) {
+            // Hide the sidebar item optimistically, but keep the draft until
+            // the server confirms the deletion.
             this._optimisticRemoveNote(notePath);
             this._rebuildTreeAfterMutation();
             
@@ -6470,20 +6679,8 @@ function noteApp() {
                 this.saveFavorites();
             }
             
-            if (this.currentNote === notePath) {
-                this.currentNoteName = '';
-                this._lastRenderedContent = '';
-                this._lastRenderedNote = '';
-                this._cachedRenderedHTML = '';
-                document.title = this.appName;
-                this._setHistory({}, '/', true);
-                await this._discardDeletedNote();
-            }
-            
             try {
-                const response = await fetch(`/api/notes/${encodeVaultPath(notePath)}`, { method: 'DELETE' });
-                if (!response.ok) throw new Error('Server returned error');
-                this.loadTagsDebounced();
+                await this._deletePath(notePath, `/api/notes/${encodeVaultPath(notePath)}`);
             } catch (error) {
                 ErrorHandler.handle('delete note', error);
                 await this.loadNotes({ silent: true });
@@ -9656,14 +9853,18 @@ function noteApp() {
         },
 
         // Board-only move. The sidebar drop path is left alone.
-        async _moveNoteToFolder(notePath, targetFolderPath) {
+        _moveNoteToFolder(notePath, targetFolderPath) {
+            return queueChange(notePath, source => this._moveBoardNote(source, targetFolderPath));
+        },
+
+        async _moveBoardNote(notePath, targetFolderPath) {
             const item = this.notes.find(note => note.path === notePath);
             if (!item || item.type !== 'note') return;
             const filename = notePath.split('/').pop();
             const newPath = targetFolderPath ? `${targetFolderPath}/${filename}` : filename;
             if (newPath === notePath) return;
 
-            if (this.currentNote === notePath && !await this._flushPendingSave(this._navigationId)) return;
+            if (this.currentNote === notePath && !await this._flushPendingSave()) return false;
             const wasFavorited = this.favoritesSet.has(notePath);
             this._optimisticRenameNote(notePath, newPath);
             this._rebuildTreeAfterMutation();

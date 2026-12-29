@@ -749,7 +749,7 @@ def folder_exists_exact(notes_dir: str, folder_path: str) -> bool:
     return True
 
 
-def save_note(notes_dir: str, note_path: str, content: str) -> bool:
+def save_note(notes_dir: str, note_path: str, content: str, *, update_only: bool = False) -> bool:
     """Save or update a note."""
     full_path = Path(notes_dir) / note_path
     if not note_path.endswith('.md'):
@@ -758,9 +758,14 @@ def save_note(notes_dir: str, note_path: str, content: str) -> bool:
     if not validate_path_security(notes_dir, full_path):
         return False
 
-    full_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(full_path, 'w', encoding='utf-8') as f:
+    # An editor update must not recreate a note or its parent if a move or
+    # deletion finishes between the existence check and the actual open.
+    if not update_only:
+        full_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(full_path, 'r+' if update_only else 'w', encoding='utf-8') as f:
         f.write(content)
+        if update_only:
+            f.truncate()
 
     # Refresh the per-file mtime caches with what we just wrote, so the next
     # scan doesn't re-parse this file. extract_links + parse_tags + save are
