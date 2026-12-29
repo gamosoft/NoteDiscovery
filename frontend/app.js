@@ -339,7 +339,9 @@ function noteApp() {
         isSaving: false,
         lastSaved: false,
         noteBaseHash: null,        // Fingerprint of the current note as last read or written on disk
-        _saveQueued: false,        // A save was requested while another was in flight
+        _noteSave: null,           // Shared by autosave, manual save and navigation
+        _saveQueued: false,        // Another write is needed, including after a failed save
+        _navigationId: 0,          // Only the latest selection may replace the editor
         _saveConflictOpen: false,  // The "changed elsewhere" prompt is showing; saves wait
         linkCopied: false,
         zenMode: false,
@@ -822,7 +824,7 @@ function noteApp() {
             }
             
             // Listen for browser back/forward navigation
-            window.addEventListener('popstate', (e) => {
+            window.addEventListener('popstate', async (e) => {
                 if (e.state && e.state.notePath) {
                     // Navigating to a note
                     const searchQuery = e.state.searchQuery || '';
@@ -842,6 +844,7 @@ function noteApp() {
                     this.viewMedia(e.state.mediaPath, null, false);
                 } else {
                     // Navigating back to homepage
+                    if (!await this._flushPendingSave(++this._navigationId)) return;
                     this.currentNote = '';
                     this.noteContent = '';
                     this.currentNoteName = '';
@@ -3567,9 +3570,9 @@ function noteApp() {
             // Check if it's a media file by type or extension
             const mediaType = type !== 'note' ? type : this.getMediaType(path);
             if (mediaType && mediaType !== 'note') {
-                this.viewMedia(path, mediaType);
+                return this.viewMedia(path, mediaType);
             } else {
-                this.loadNote(path, true, searchHighlight);
+                return this.loadNote(path, true, searchHighlight);
             }
         },
         
@@ -3585,7 +3588,8 @@ function noteApp() {
         },
         
         // View a media file (image, audio, video, PDF) in the main pane
-        viewMedia(mediaPath, mediaType = null, updateHistory = true) {
+        async viewMedia(mediaPath, mediaType = null, updateHistory = true) {
+            if (!await this._flushPendingSave(++this._navigationId)) return;
             if (this.currentMediaType === 'drawing') {
                 this._drawingDisconnectResizeObserver();
                 this._drawingCancelAutosave();
@@ -4968,34 +4972,40 @@ function noteApp() {
         
         // Load a specific note
         async loadNote(notePath, updateHistory = true, searchQuery = '') {
+            const navigation = ++this._navigationId;
             const keepKanban = this._keepKanban;
             this._keepKanban = false;
-            if (!keepKanban) {
-                this.kanbanFolder = '';
-                this.kanbanOrder = null;
-            }
+            if (!await this._flushPendingSave(navigation)) return;
             try {
                 // Close mobile sidebar when a note is selected
                 this.mobileSidebarOpen = false;
 
+                const baseBeforeLoad = this.noteBaseHash;
                 const response = await fetch(`/api/notes/${encodeVaultPath(notePath)}`);
-                
-                // Check if note exists
-                if (!response.ok) {
-                    if (response.status === 404) {
-                        // Note not found - silently redirect to home
-                        window.history.replaceState({ homepageFolder: this.selectedHomepageFolder || '' }, '', '/');
-                        this.currentNote = '';
-                        this.noteContent = '';
-                        this.noteBaseHash = null;
-                        this.closeMediaViewer();
-                        document.title = this.appName;
-                        return;
-                    }
+                if (navigation !== this._navigationId) return;
+                if (!response.ok && response.status !== 404) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
+                const data = response.ok ? await response.json() : null;
+
+                // The old note stays editable while the GET is in flight. Save
+                // any further input before replacing it, even on a missing note.
+                if (!await this._flushPendingSave(navigation)) return;
+                if (notePath === this.currentNote && baseBeforeLoad !== this.noteBaseHash) return;
+                if (!keepKanban) {
+                    this.kanbanFolder = '';
+                    this.kanbanOrder = null;
+                }
                 
-                const data = await response.json();
+                if (response.status === 404) {
+                    window.history.replaceState({ homepageFolder: this.selectedHomepageFolder || '' }, '', '/');
+                    this.currentNote = '';
+                    this.noteContent = '';
+                    this.noteBaseHash = null;
+                    this.closeMediaViewer();
+                    document.title = this.appName;
+                    return;
+                }
 
                 this.currentNote = notePath;
                 this._lastRenderedContent = ''; // Clear render cache for new note
@@ -5102,7 +5112,7 @@ function noteApp() {
                 });
                 
             } catch (error) {
-                ErrorHandler.handle('load note', error);
+                if (navigation === this._navigationId) ErrorHandler.handle('load note', error);
             }
         },
         
@@ -5859,11 +5869,14 @@ function noteApp() {
             }
         },
         
+        _cancelAutosave() {
+            clearTimeout(this.saveTimeout);
+            this.saveTimeout = null;
+        },
+
         // Auto-save with debounce
         autoSave() {
-            if (this.saveTimeout) {
-                clearTimeout(this.saveTimeout);
-            }
+            this._cancelAutosave();
             
             this.lastSaved = false;
             
@@ -5883,13 +5896,7 @@ function noteApp() {
             // Update outline (TOC) in real-time
             this.extractOutline(this.noteContent);
             
-            this.saveTimeout = setTimeout(() => {
-                // Commit to undo history when autosave triggers (same debounce timing)
-                if (this.hasPendingHistoryChanges) {
-                    this.commitToHistory();
-                }
-                this.saveNote();
-            }, this.autosaveDelayMs);
+            this.saveTimeout = setTimeout(() => this.saveNote(), this.autosaveDelayMs);
         },
         
         // Mark that we have pending changes (called on each keystroke)
@@ -6215,20 +6222,35 @@ function noteApp() {
             this.autoSave();
         },
         
-        // Save current note
-        async saveNote() {
-            if (!this.currentNote) return;
-            // The "changed elsewhere" prompt is open: nothing is written until the user chooses.
-            if (this._saveConflictOpen) return;
-            // One save at a time. A second request sent before the first returns would
-            // carry a stale base_hash and trip the conflict check against our own write.
-            if (this.isSaving) {
-                this._saveQueued = true;
-                return;
+        // Join a write already in progress. More typing during the write can
+        // arm a new timer, so check again before letting the editor change.
+        async _flushPendingSave(navigation) {
+            while (navigation === this._navigationId && this.currentNote &&
+                   (this._noteSave || this.saveTimeout || this._saveQueued)) {
+                if (!await (this._noteSave || this.saveNote())) return false;
             }
+            return navigation === this._navigationId;
+        },
 
+        saveNote() {
+            if (!this.currentNote || this._saveConflictOpen) return;
+            this._cancelAutosave();
+            this.flushHistory();
+            // Serialize writes so the next one uses the hash from the first.
+            if (this._noteSave) {
+                this._saveQueued = true;
+                return this._noteSave;
+            }
+            this._saveQueued = false;
+            this._noteSave = this._writeNote();
+            return this._noteSave;
+        },
+
+        async _writeNote() {
             this.isSaving = true;
             const notePath = this.currentNote;
+            const content = this.noteContent;
+            let reload = false;
 
             try {
                 const response = await fetch(`/api/notes/${encodeVaultPath(notePath)}`, {
@@ -6236,7 +6258,7 @@ function noteApp() {
                     headers: { 'Content-Type': 'application/json' },
                     // base_hash lets the server refuse (409) a write over a file that
                     // changed on disk since we read it.
-                    body: JSON.stringify({ content: this.noteContent, base_hash: this.noteBaseHash })
+                    body: JSON.stringify({ content, base_hash: this.noteBaseHash })
                 });
 
                 if (response.status === 409) {
@@ -6245,7 +6267,7 @@ function noteApp() {
                         // The user already moved to another note: its base hash is not ours to touch.
                         const name = notePath.split('/').pop().replace('.md', '');
                         this.toast(this.t('notes.save_conflict_unsaved', { name }), { type: 'warning' });
-                        return;
+                        return false;
                     }
                     // Nothing is in flight while the user decides.
                     this.isSaving = false;
@@ -6254,32 +6276,24 @@ function noteApp() {
                         this.noteBaseHash = detail.hash || null;
                         this._saveQueued = true;
                     } else {
-                        // Reload: drop the pending autosave and show the version on disk.
-                        if (this.saveTimeout) {
-                            clearTimeout(this.saveTimeout);
-                            this.saveTimeout = null;
-                        }
+                        this._cancelAutosave();
                         this._saveQueued = false;
-                        await this.loadNote(notePath, false);
+                        reload = true;
                     }
-                    return;
-                }
-
-                if (response.ok) {
+                } else if (response.ok) {
                     const result = await response.json();
-                    if (notePath === this.currentNote) {
-                        this.noteBaseHash = result.hash || null;
-                    }
-                    this.lastSaved = true;
+                    if (notePath !== this.currentNote) return false;
+                    this.noteBaseHash = result.hash || null;
+                    this.lastSaved = content === this.noteContent;
                     
                     // Update only the modified timestamp for the current note (no full reload needed)
                     const note = this.notes.find(n => n.path === this.currentNote);
                     if (note) {
                         note.modified = new Date().toISOString();
-                        note.size = new Blob([this.noteContent]).size;
+                        note.size = new Blob([content]).size;
                         
                         // Parse tags from content
-                        note.tags = this.parseTagsFromContent(this.noteContent);
+                        note.tags = this.parseTagsFromContent(content);
                     }
                     
                     // Reload tags to update sidebar counts (debounced to prevent spam)
@@ -6295,17 +6309,25 @@ function noteApp() {
                         this.lastSaved = false;
                     }, CONFIG.SAVE_INDICATOR_DURATION);
                 } else {
-                    ErrorHandler.handle('save note', new Error('Server returned error'));
+                    throw new Error('Server returned error');
                 }
             } catch (error) {
+                // Keep the draft and retry on the next save or navigation.
+                this._saveQueued = notePath === this.currentNote;
+                this.lastSaved = false;
                 ErrorHandler.handle('save note', error);
+                return false;
             } finally {
                 this.isSaving = false;
-                if (this._saveQueued) {
-                    this._saveQueued = false;
-                    this.saveNote();
-                }
+                this._noteSave = null;
             }
+
+            // Release the write before reloading: loadNote also waits for it.
+            if (reload) {
+                await this.loadNote(notePath, false);
+                return false;
+            }
+            return this._saveQueued ? this.saveNote() : true;
         },
 
         // Ask what to do when the server refused a save because the file changed on disk.
@@ -6380,10 +6402,7 @@ function noteApp() {
             // path. Let it fire and it would create the destination before the
             // move, and the move would refuse to overwrite that file.
             this.flushHistory();
-            if (this.saveTimeout) {
-                clearTimeout(this.saveTimeout);
-                this.saveTimeout = null;
-            }
+            this._cancelAutosave();
             
             try {
                 const response = await fetch('/api/notes/move', {
@@ -9275,7 +9294,7 @@ function noteApp() {
         async openKanban(folderPath) {
             if (!folderPath) return;
             const leavingNote = !!(this.currentNote || this.currentMedia);
-            await this._flushPendingSave();
+            if (!await this._flushPendingSave(++this._navigationId)) return;
             this.showGraph = false;
             if (this.currentMediaType === 'drawing') {
                 this._drawingDisconnectResizeObserver();
@@ -9318,7 +9337,7 @@ function noteApp() {
         },
 
         async backToKanban() {
-            await this._flushPendingSave();
+            if (!await this._flushPendingSave(++this._navigationId)) return;
             if (this.currentMediaType === 'drawing') {
                 this._drawingDisconnectResizeObserver();
                 this._drawingCancelAutosave();
@@ -9346,13 +9365,6 @@ function noteApp() {
             }
             this._keepKanban = true;
             this.loadNote(path);
-        },
-
-        async _flushPendingSave() {
-            if (!this.saveTimeout) return;
-            clearTimeout(this.saveTimeout);
-            this.saveTimeout = null;
-            await this.saveNote();
         },
 
         // True when the note sits on the open board: in the folder, or in a column.
@@ -9685,7 +9697,8 @@ function noteApp() {
         },
 
         // Homepage folder navigation methods
-        goToHomepageFolder(folderPath) {
+        async goToHomepageFolder(folderPath) {
+            if (!await this._flushPendingSave(++this._navigationId)) return;
             this.showGraph = false; // Close graph when navigating
             this.closeKanban();
             this.selectedHomepageFolder = folderPath || '';
@@ -9712,7 +9725,8 @@ function noteApp() {
         },
         
         // Navigate to homepage root and clear all editor state
-        goHome() {
+        async goHome() {
+            if (!await this._flushPendingSave(++this._navigationId)) return;
             this.showGraph = false; // Close graph when going home
             this.closeKanban();
             this.selectedHomepageFolder = '';
