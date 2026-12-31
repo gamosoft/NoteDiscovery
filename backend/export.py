@@ -13,7 +13,7 @@ import re
 from html import escape
 from pathlib import Path
 from typing import Optional, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 import mimetypes
 
 # Import shared media type definitions and scanner from utils to avoid duplication
@@ -344,6 +344,10 @@ def process_media_for_export(markdown_content: str, note_folder: Path, notes_dir
             return generate_media_placeholder(media_type, display_alt)
         
         # For images, proceed with base64 embedding
+        # Markdown paths are URL-encoded (My%20Pics/cat.png), files on disk are not
+        media_path = unquote(media_path)
+        if '\x00' in media_path:
+            return match.group(0)  # %00 is not a valid path
         # Handle /api/media/ or legacy /api/images/ paths (convert to filesystem paths)
         if media_path.startswith('/api/media/'):
             relative_path = media_path[len('/api/media/'):]
